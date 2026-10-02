@@ -1,6 +1,5 @@
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery } from '@tanstack/react-query';
 import { Stack, useRouter } from 'expo-router';
-import { useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 
 import { Avatar, Empty, T } from '@/components/ui';
@@ -12,30 +11,18 @@ import { useColors } from '@/lib/theme';
 export default function Contacts() {
   const c = useColors();
   const router = useRouter();
-  const [q, setQ] = useState('');
-  const query = q.trim();
   const list = useInfiniteQuery({
     queryKey: ['contacts'],
     initialPageParam: 1,
     queryFn: ({ pageParam }) => api<Page<ContactRecord>>('/api/v1/contacts', { query: { page: pageParam, page_size: 50, order_by: 'users.created_at', order: 'desc' } }),
     getNextPageParam: (last) => (last.page < last.total_pages ? last.page + 1 : undefined),
   });
-  const search = useQuery({
-    queryKey: ['contact-search', query],
-    enabled: query.length >= 3,
-    queryFn: () => api<ContactRecord[]>('/api/v1/contacts/search', { query: { query, limit: 15 } }),
-  });
-  const searching = query.length >= 3;
-  const items = searching ? (search.data ?? []) : (list.data?.pages.flatMap((p) => p.results) ?? []);
+  // Searching contacts lives in the Search tab, alongside conversations.
+  const items = list.data?.pages.flatMap((p) => p.results) ?? [];
 
   return (
     <>
-      <Stack.Screen
-        options={{
-          title: 'Contacts',
-          headerSearchBarOptions: { placeholder: 'Name, email or phone', autoCapitalize: 'none', onChangeText: (e) => setQ(e.nativeEvent.text) },
-        }}
-      />
+      <Stack.Screen options={{ title: 'Contacts' }} />
       <Stack.Toolbar placement="right">
         <Stack.Toolbar.Button icon="plus" onPress={() => router.push('/contact-new')} />
       </Stack.Toolbar>
@@ -43,9 +30,8 @@ export default function Contacts() {
         data={items}
         keyExtractor={(i) => String(i.id)}
         contentInsetAdjustmentBehavior="automatic"
-        keyboardDismissMode="on-drag"
         style={{ backgroundColor: c.background }}
-        onEndReached={() => !searching && list.hasNextPage && !list.isFetchingNextPage && list.fetchNextPage()}
+        onEndReached={() => list.hasNextPage && !list.isFetchingNextPage && list.fetchNextPage()}
         onEndReachedThreshold={0.4}
         refreshControl={<RefreshControl refreshing={list.isRefetching} onRefresh={() => list.refetch()} tintColor={c.primary} />}
         renderItem={({ item }) => (
@@ -65,11 +51,7 @@ export default function Contacts() {
         )}
         ItemSeparatorComponent={() => <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: c.border, marginLeft: 66 }} />}
         ListEmptyComponent={
-          (searching ? search.isLoading : list.isLoading) ? (
-            <ActivityIndicator style={{ marginTop: 48 }} color={c.primary} />
-          ) : (
-            <Empty icon="users" title={searching ? 'No matches' : 'No contacts yet'} />
-          )
+          list.isLoading ? <ActivityIndicator style={{ marginTop: 48 }} color={c.primary} /> : <Empty icon="users" title="No contacts yet" />
         }
         ListFooterComponent={list.isFetchingNextPage ? <ActivityIndicator style={{ margin: 16 }} color={c.primary} /> : null}
       />
