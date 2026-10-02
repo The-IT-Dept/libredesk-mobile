@@ -50,3 +50,16 @@ export async function registerForPush(): Promise<PushStatus> {
 export async function unregisterPush() {
   await Notifications.setBadgeCountAsync(0).catch(() => {});
 }
+
+// Registers only if the user has already allowed notifications (never shows the system prompt).
+export async function registerIfAllowed(): Promise<PushStatus | null> {
+  const { status } = await Notifications.getPermissionsAsync();
+  return status === 'granted' ? registerForPush() : null;
+}
+
+// Whether iOS/Android has never been asked, so onboarding should explain before prompting.
+export async function shouldAskForPush() {
+  if (!Device.isDevice) return false;
+  const { status, canAskAgain } = await Notifications.getPermissionsAsync();
+  return status === 'undetermined' && canAskAgain;
+}

@@ -1,33 +1,34 @@
-import { Image } from 'expo-image';
-import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, useColorScheme, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
+import { useMemo, useRef, useState } from 'react';
+import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 
+import { OnboardingScreen } from '@/components/onboarding';
 import { Button, T } from '@/components/ui';
-import { DEFAULT_SERVER } from '@/lib/api';
-import { useAuth } from '@/lib/auth';
+import { useAuth, type ServerInfo } from '@/lib/auth';
 import { fonts, radius, useColors } from '@/lib/theme';
 
 export default function Login() {
   const c = useColors();
-  const dark = useColorScheme() === 'dark';
-  const insets = useSafeAreaInsets();
-  const { login } = useAuth();
-  const [server, setServer] = useState(DEFAULT_SERVER);
+  const router = useRouter();
+  const params = useLocalSearchParams<{ server?: string }>();
+  const { login, savedServer } = useAuth();
+  const server = useMemo<ServerInfo | null>(() => (params.server ? JSON.parse(params.server) : savedServer), [params.server, savedServer]);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [showServer, setShowServer] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const passwordRef = useRef<TextInput>(null);
+
+  if (!server) return <Redirect href="/server" />;
 
   async function submit() {
+    if (!server) return;
     setBusy(true);
     setError(null);
     try {
       await login(server, email, password);
     } catch (e) {
       setError((e as Error).message);
-    } finally {
       setBusy(false);
     }
   }
@@ -37,7 +38,7 @@ export default function Login() {
     borderColor: c.input,
     borderRadius: radius.sm,
     paddingHorizontal: 12,
-    paddingVertical: 12,
+    paddingVertical: 13,
     fontFamily: fonts.regular,
     fontSize: 16,
     color: c.foreground,
@@ -45,12 +46,24 @@ export default function Login() {
   } as const;
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.background }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 24, paddingTop: insets.top + 24, gap: 14 }} keyboardShouldPersistTaps="handled">
-        <View style={{ alignItems: 'center', marginBottom: 24, gap: 10 }}>
-          <Image source={dark ? require('@/assets/brand/wordmark-dark.png') : require('@/assets/brand/wordmark.png')} style={{ width: 200, height: 38 }} contentFit="contain" />
-          <T muted>Sign in to your helpdesk</T>
-        </View>
+    <OnboardingScreen
+      title={`Sign in to ${server.siteName}`}
+      actions={
+        <>
+          <Button label="Sign in" onPress={submit} loading={busy} disabled={!email || !password} />
+          <Pressable onPress={() => router.replace('/server')} style={{ alignItems: 'center', padding: 10 }}>
+            <T size={13} muted>
+              {server.url.replace(/^https?:\/\//, '')} · <T size={13} color={c.primary}>Change</T>
+            </T>
+          </Pressable>
+        </>
+      }>
+      <View style={{ gap: 14 }}>
+        {!server.localLogin ? (
+          <T size={14} color={c.warningText}>
+            This helpdesk uses single sign-on, which the app doesn&apos;t support yet. Ask an admin to enable password login.
+          </T>
+        ) : null}
         <View style={{ gap: 6 }}>
           <T size={13} weight="medium">
             Email
@@ -62,6 +75,8 @@ export default function Login() {
             autoComplete="email"
             keyboardType="email-address"
             textContentType="username"
+            returnKeyType="next"
+            onSubmitEditing={() => passwordRef.current?.focus()}
             placeholder="you@company.com"
             placeholderTextColor={c.foregroundLighter}
             style={input}
@@ -72,35 +87,23 @@ export default function Login() {
             Password
           </T>
           <TextInput
+            ref={passwordRef}
             value={password}
             onChangeText={setPassword}
             secureTextEntry
             autoComplete="current-password"
             textContentType="password"
+            returnKeyType="go"
             onSubmitEditing={submit}
             style={input}
           />
         </View>
-        {showServer ? (
-          <View style={{ gap: 6 }}>
-            <T size={13} weight="medium">
-              Server
-            </T>
-            <TextInput value={server} onChangeText={setServer} autoCapitalize="none" autoCorrect={false} keyboardType="url" style={input} />
-          </View>
-        ) : null}
         {error ? (
           <T size={14} color={c.destructive}>
             {error}
           </T>
         ) : null}
-        <Button label="Sign in" onPress={submit} loading={busy} disabled={!email || !password} style={{ marginTop: 6 }} />
-        <Pressable onPress={() => setShowServer((s) => !s)} style={{ alignItems: 'center', padding: 8 }}>
-          <T size={13} muted>
-            {showServer ? 'Hide server' : server.replace(/^https?:\/\//, '')}
-          </T>
-        </Pressable>
-      </ScrollView>
-    </KeyboardAvoidingView>
+      </View>
+    </OnboardingScreen>
   );
 }

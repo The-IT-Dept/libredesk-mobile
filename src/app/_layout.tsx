@@ -53,11 +53,15 @@ function Root() {
     <ThemeProvider value={theme}>
       <StatusBar style="auto" />
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.background } }}>
+        <Stack.Screen name="index" />
         <Stack.Protected guard={!!user}>
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="conversation/[uuid]" />
+          <Stack.Screen name="notifications" options={{ presentation: 'modal' }} />
         </Stack.Protected>
         <Stack.Protected guard={!user}>
+          <Stack.Screen name="welcome" />
+          <Stack.Screen name="server" />
           <Stack.Screen name="login" />
         </Stack.Protected>
       </Stack>
