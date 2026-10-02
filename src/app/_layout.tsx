@@ -6,6 +6,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef } from 'react';
 import { useColorScheme } from 'react-native';
+import { KeyboardProvider } from 'react-native-keyboard-controller';
 
 import { AuthProvider, useAuth } from '@/lib/auth';
 import { realtime } from '@/lib/realtime';
@@ -56,7 +57,16 @@ function Root() {
         <Stack.Screen name="index" />
         <Stack.Protected guard={!!user}>
           <Stack.Screen name="(tabs)" />
-          <Stack.Screen name="conversation/[uuid]" />
+          <Stack.Screen name="conversation/[uuid]/index" />
+          {/* Native sheets: Liquid Glass at the half-height detent on iOS 26. */}
+          <Stack.Screen
+            name="conversation/[uuid]/macros"
+            options={{ presentation: 'formSheet', headerShown: true, sheetAllowedDetents: [0.5, 1], sheetGrabberVisible: true, headerTransparent: true }}
+          />
+          <Stack.Screen
+            name="conversation/[uuid]/templates"
+            options={{ presentation: 'formSheet', headerShown: true, sheetAllowedDetents: [0.6, 1], sheetGrabberVisible: true, headerTransparent: true }}
+          />
           <Stack.Screen name="notifications" options={{ presentation: 'modal' }} />
         </Stack.Protected>
         <Stack.Protected guard={!user}>
@@ -71,10 +81,12 @@ function Root() {
 
 export default function RootLayout() {
   return (
-    <QueryClientProvider client={queryClient}>
-      <AuthProvider>
-        <Root />
-      </AuthProvider>
-    </QueryClientProvider>
+    <KeyboardProvider>
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider>
+          <Root />
+        </AuthProvider>
+      </QueryClientProvider>
+    </KeyboardProvider>
   );
 }

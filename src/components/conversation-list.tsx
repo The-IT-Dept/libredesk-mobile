@@ -1,7 +1,7 @@
-import { useRouter } from 'expo-router';
+import { Stack, useRouter } from 'expo-router';
 import * as Notifications from 'expo-notifications';
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, FlatList, Platform, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 
 import { relativeTime, fullName } from '@/lib/format';
 import { useConversationList, type ListSource, type StatusFilter } from '@/lib/queries';
@@ -9,9 +9,9 @@ import { radius, useColors } from '@/lib/theme';
 import type { ConversationListItem } from '@/lib/types';
 import { Avatar, ChannelIcon, Empty, Icon, PriorityBars, T } from './ui';
 
-function Row({ item, onPress }: { item: ConversationListItem; onPress: () => void }) {
+export function Row({ item, onPress }: { item: ConversationListItem; onPress: () => void }) {
   const c = useColors();
-  const unread = item.unread_message_count > 0;
+  const unread = (item.unread_message_count ?? 0) > 0;
   return (
     <Pressable
       onPress={onPress}
@@ -74,8 +74,28 @@ export function ConversationList({ source, setBadge }: { source: ListSource; set
     }
   }, [setBadge, filter, q.data, items]);
 
+  // iOS: a native (Liquid Glass) header menu picks the status filter; Android keeps chips.
+  const iosMenu =
+    source.kind !== 'view' && Platform.OS === 'ios' ? (
+      <Stack.Toolbar placement="right">
+        <Stack.Toolbar.Menu icon={filter === 'open' ? 'line.3.horizontal.decrease.circle' : 'line.3.horizontal.decrease.circle.fill'} title="Show">
+          {FILTERS.map((f) => (
+            <Stack.Toolbar.MenuAction key={f.key} isOn={filter === f.key} onPress={() => setFilter(f.key)}>
+              {f.label}
+            </Stack.Toolbar.MenuAction>
+          ))}
+        </Stack.Toolbar.Menu>
+      </Stack.Toolbar>
+    ) : null;
+
   const header =
-    source.kind === 'view' ? null : (
+    source.kind === 'view' ? null : Platform.OS === 'ios' ? (
+      filter !== 'open' ? (
+        <T size={13} muted style={{ paddingHorizontal: 16, paddingVertical: 6 }}>
+          Showing {FILTERS.find((f) => f.key === filter)?.label.toLowerCase()} conversations
+        </T>
+      ) : null
+    ) : (
       <View style={{ flexDirection: 'row', gap: 6, paddingHorizontal: 16, paddingVertical: 8 }}>
         {FILTERS.map((f) => (
           <Pressable
@@ -98,6 +118,8 @@ export function ConversationList({ source, setBadge }: { source: ListSource; set
     );
 
   return (
+    <>
+    {iosMenu}
     <FlatList
       data={items}
       keyExtractor={(i) => i.uuid}
@@ -120,5 +142,6 @@ export function ConversationList({ source, setBadge }: { source: ListSource; set
       }
       ListFooterComponent={q.isFetchingNextPage ? <ActivityIndicator style={{ margin: 16 }} color={c.primary} /> : null}
     />
+    </>
   );
 }

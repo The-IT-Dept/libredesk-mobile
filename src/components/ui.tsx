@@ -1,4 +1,5 @@
 import { Feather, FontAwesome } from '@expo/vector-icons';
+import { GlassView } from 'expo-glass-effect';
 import { Image } from 'expo-image';
 import type { ComponentProps, ReactNode } from 'react';
 import {
@@ -17,6 +18,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { absoluteUrl } from '@/lib/api';
+import { hasGlass } from '@/lib/glass';
 import { initials } from '@/lib/format';
 import { fonts, radius, useColors } from '@/lib/theme';
 import type { Person } from '@/lib/types';
@@ -124,32 +126,43 @@ export function Button({
   style?: StyleProp<ViewStyle>;
 }) {
   const c = useColors();
-  const bg = variant === 'primary' ? c.primary : variant === 'secondary' ? c.secondary : 'transparent';
   const fg = variant === 'primary' ? c.primaryForeground : variant === 'destructive' ? c.destructive : c.foreground;
+  const content = (
+    <>
+      {loading ? <ActivityIndicator color={fg} /> : icon ? <Feather name={icon} size={16} color={fg} /> : null}
+      <T weight="semibold" color={fg}>
+        {label}
+      </T>
+    </>
+  );
+  const shape = { borderRadius: radius.full, paddingVertical: 14, paddingHorizontal: 20, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 } as const;
+
+  // iOS 26: capsule Liquid Glass buttons, tinted Libredesk green for the primary action.
+  if (hasGlass && variant !== 'ghost') {
+    return (
+      <Pressable onPress={onPress} disabled={disabled || loading} style={[{ opacity: disabled ? 0.5 : 1 }, style]}>
+        <GlassView glassEffectStyle="regular" isInteractive tintColor={variant === 'primary' ? c.primary : undefined} style={shape}>
+          {content}
+        </GlassView>
+      </Pressable>
+    );
+  }
+  const bg = variant === 'primary' ? c.primary : variant === 'secondary' ? c.secondary : 'transparent';
   return (
     <Pressable
       onPress={onPress}
       disabled={disabled || loading}
       style={({ pressed }) => [
+        shape,
         {
           backgroundColor: bg,
-          borderRadius: radius.sm,
-          paddingVertical: 12,
-          paddingHorizontal: 16,
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'center',
-          gap: 8,
           opacity: disabled ? 0.5 : pressed ? 0.85 : 1,
           borderWidth: variant === 'secondary' ? StyleSheet.hairlineWidth : 0,
           borderColor: c.border,
         },
         style,
       ]}>
-      {loading ? <ActivityIndicator color={fg} /> : icon ? <Feather name={icon} size={16} color={fg} /> : null}
-      <T weight="medium" color={fg}>
-        {label}
-      </T>
+      {content}
     </Pressable>
   );
 }

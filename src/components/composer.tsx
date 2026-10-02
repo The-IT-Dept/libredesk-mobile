@@ -1,28 +1,31 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import * as DocumentPicker from 'expo-document-picker';
 import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
-import { useMemo, useState } from 'react';
-import { Alert, Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { useRouter } from 'expo-router';
+import { useEffect, useState } from 'react';
+import { ActionSheetIOS, ActivityIndicator, Alert, Platform, Pressable, ScrollView, TextInput, View, type LayoutChangeEvent } from 'react-native';
+import { KeyboardStickyView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { api } from '@/lib/api';
-import { htmlToText, textToHtml, withinWhatsAppWindow } from '@/lib/format';
+import { composerBus, type MacroPick } from '@/lib/composer-bus';
+import { textToHtml, withinWhatsAppWindow } from '@/lib/format';
 import { fonts, radius, useColors } from '@/lib/theme';
 import type { Conversation, Message } from '@/lib/types';
-import { Button, Icon, Sheet, T } from './ui';
+import { Glass, GlassGroup } from './glass';
+import { Icon, Sheet, T } from './ui';
 
 type LocalFile = { uri: string; name: string; type: string };
-type Action = { type: string; value: string[] };
-type Template = { id: number; name: string; language: string; status: string; body_content: string; header_type: string };
 
 const emailRe = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
+export const COMPOSER_INPUT_ID = 'conversation-composer';
 
 // Who an email reply goes to: whoever sent the last incoming message (or the contact), minus our own addresses.
 function replyTo(conv: Conversation, messages: Message[]) {
   const ours = [conv.inbox_mail, conv.inbox_reply_to].filter(Boolean).map((a) => a!.toLowerCase());
   const last = messages.find((m) => m.type !== 'activity' && !m.private);
-  let src: unknown = last?.type === 'outgoing' ? last.meta?.to : last?.meta?.from;
+  const src: unknown = last?.type === 'outgoing' ? last.meta?.to : last?.meta?.from;
   const found = (JSON.stringify(src ?? '').match(emailRe) ?? []).map((e) => e.toLowerCase());
   const list = found.filter((e) => !ours.includes(e) && !e.includes('+conv-'));
   if (!list.length && conv.contact.email) list.push(conv.contact.email);
@@ -37,33 +40,34 @@ async function upload(f: LocalFile) {
   return media.id;
 }
 
-export function Composer({ conv, messages }: { conv: Conversation; messages: Message[] }) {
+// Floating composer: sticks to the keyboard (react-native-keyboard-controller) and is drawn in
+// Liquid Glass on iOS 26, so the thread scrolls underneath it. Reports its height so the list
+// can keep the last message clear of it.
+export function Composer({ conv, messages, onHeight }: { conv: Conversation; messages: Message[]; onHeight: (h: number) => void }) {
   const c = useColors();
   const qc = useQueryClient();
+  const router = useRouter();
   const insets = useSafeAreaInsets();
   const [mode, setMode] = useState<'reply' | 'note'>('reply');
   const [text, setText] = useState('');
   const [files, setFiles] = useState<LocalFile[]>([]);
   const [sending, setSending] = useState(false);
-  const [macroActions, setMacroActions] = useState<{ id: number; actions: Action[] } | null>(null);
-  const [sheet, setSheet] = useState<null | 'attach' | 'macro' | 'template'>(null);
-  const [template, setTemplate] = useState<Template | null>(null);
+  const [macro, setMacro] = useState<MacroPick | null>(null);
+  const [attachSheet, setAttachSheet] = useState(false);
 
   const whatsapp = conv.inbox_channel === 'whatsapp';
-  const windowOpen = !whatsapp || withinWhatsAppWindow(conv.contact_last_inbound_at);
-  const needsTemplate = whatsapp && mode === 'reply' && !windowOpen;
+  const needsTemplate = whatsapp && mode === 'reply' && !withinWhatsAppWindow(conv.contact_last_inbound_at);
+  const canSend = !sending && (!!text.trim() || files.length > 0);
 
-  const macros = useQuery({
-    queryKey: ['macros', mode],
-    enabled: sheet === 'macro',
-    queryFn: () => api<{ id: number; name: string; has_message_content: boolean }[]>('/api/v1/macros/search', { query: { q: '', view: mode === 'note' ? 'adding_private_note' : 'replying' } }),
-  });
-  const templates = useQuery({
-    queryKey: ['templates', conv.inbox_id],
-    enabled: whatsapp,
-    queryFn: () => api<Template[]>('/api/v1/whatsapp/templates', { query: { inbox_id: conv.inbox_id } }),
-  });
-  const approved = useMemo(() => (templates.data ?? []).filter((t) => t.status === 'APPROVED'), [templates.data]);
+  // A macro picked in the macros sheet lands here.
+  useEffect(
+    () =>
+      composerBus.listen(conv.uuid, (m) => {
+        setText((t) => (t ? t + '\n\n' : '') + m.text);
+        setMacro(m);
+      }),
+    [conv.uuid],
+  );
 
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ['messages', conv.uuid] });
@@ -71,17 +75,14 @@ export function Composer({ conv, messages }: { conv: Conversation; messages: Mes
     qc.invalidateQueries({ queryKey: ['lists'] });
   };
 
-  async function applyMacro(id: number, actions: Action[]) {
-    if (actions.length) await api(`/api/v1/conversations/${conv.uuid}/macros/${id}/apply`, { method: 'POST', body: actions, raw: true });
-  }
-
   async function send() {
-    if (sending || (!text.trim() && !files.length)) return;
+    if (!canSend) return;
     setSending(true);
     try {
       const ids = await Promise.all(files.map(upload));
-      const base = { sender_type: 'agent', private: mode === 'note', to: conv.inbox_channel === 'email' && mode === 'reply' ? replyTo(conv, messages) : [] };
-      if (base.to.length === 0 && conv.inbox_channel === 'email' && mode === 'reply') throw new Error('No recipient email address for this conversation.');
+      const to = conv.inbox_channel === 'email' && mode === 'reply' ? replyTo(conv, messages) : [];
+      if (conv.inbox_channel === 'email' && mode === 'reply' && !to.length) throw new Error('No recipient email address for this conversation.');
+      const base = { sender_type: 'agent', private: mode === 'note', to };
       const html = text.trim() ? textToHtml(text.trim()) : '';
       if (whatsapp && mode === 'reply' && ids.length > 1) {
         // WhatsApp takes one attachment per message: caption on the first.
@@ -91,11 +92,13 @@ export function Composer({ conv, messages }: { conv: Conversation; messages: Mes
       } else {
         await api(`/api/v1/conversations/${conv.uuid}/messages`, { method: 'POST', body: { ...base, message: html, attachments: ids } });
       }
-      if (macroActions) await applyMacro(macroActions.id, macroActions.actions);
+      if (macro?.actions.length) {
+        await api(`/api/v1/conversations/${conv.uuid}/macros/${macro.id}/apply`, { method: 'POST', body: macro.actions, raw: true });
+      }
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       setText('');
       setFiles([]);
-      setMacroActions(null);
+      setMacro(null);
       refresh();
     } catch (e) {
       Alert.alert('Not sent', (e as Error).message);
@@ -104,31 +107,12 @@ export function Composer({ conv, messages }: { conv: Conversation; messages: Mes
     }
   }
 
-  async function pickMacro(key: string) {
-    setSheet(null);
-    try {
-      const macro = await api<{ id: number; message_content: string; actions: Action[] }>(`/api/v1/macros/${key}`);
-      const actions = (macro.actions ?? []).map((a) => ({ type: a.type, value: a.value }));
-      if (macro.message_content) {
-        setText((t) => (t ? t + '\n\n' : '') + htmlToText(macro.message_content));
-        setMacroActions({ id: macro.id, actions });
-      } else {
-        await applyMacro(macro.id, actions);
-        refresh();
-      }
-    } catch (e) {
-      Alert.alert('Macro failed', (e as Error).message);
-    }
-  }
-
-  async function pickAttachment(key: string) {
-    setSheet(null);
-    if (key === 'photo') {
+  async function pick(kind: 'photo' | 'camera' | 'file') {
+    if (kind === 'photo') {
       const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images', 'videos'], quality: 0.8, allowsMultipleSelection: true });
       if (!r.canceled) setFiles((f) => [...f, ...r.assets.map((a) => ({ uri: a.uri, name: a.fileName ?? `photo-${Date.now()}.jpg`, type: a.mimeType ?? 'image/jpeg' }))]);
-    } else if (key === 'camera') {
-      const perm = await ImagePicker.requestCameraPermissionsAsync();
-      if (!perm.granted) return;
+    } else if (kind === 'camera') {
+      if (!(await ImagePicker.requestCameraPermissionsAsync()).granted) return;
       const r = await ImagePicker.launchCameraAsync({ quality: 0.8 });
       if (!r.canceled) setFiles((f) => [...f, ...r.assets.map((a) => ({ uri: a.uri, name: a.fileName ?? `photo-${Date.now()}.jpg`, type: a.mimeType ?? 'image/jpeg' }))]);
     } else {
@@ -137,171 +121,119 @@ export function Composer({ conv, messages }: { conv: Conversation; messages: Mes
     }
   }
 
-  return (
-    <View style={{ borderTopWidth: StyleSheet.hairlineWidth, borderColor: c.border, backgroundColor: c.background, paddingBottom: Math.max(insets.bottom, 8) }}>
-      <View style={{ flexDirection: 'row', gap: 4, paddingHorizontal: 12, paddingTop: 8 }}>
-        {(['reply', 'note'] as const).map((m) => (
-          <Pressable
-            key={m}
-            onPress={() => setMode(m)}
-            style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.sm, backgroundColor: mode === m ? (m === 'note' ? c.private : c.secondary) : 'transparent' }}>
-            <T size={13} weight="medium" muted={mode !== m}>
-              {m === 'reply' ? 'Reply' : 'Private note'}
-            </T>
-          </Pressable>
-        ))}
-      </View>
+  const MORE = [
+    { key: 'macro', label: 'Insert macro', icon: 'zap' as const },
+    { key: 'photo', label: 'Photo or video', icon: 'image' as const },
+    { key: 'camera', label: 'Take photo', icon: 'camera' as const },
+    { key: 'file', label: 'File', icon: 'file' as const },
+    { key: 'mode', label: mode === 'reply' ? 'Write a private note' : 'Write a reply', icon: (mode === 'reply' ? 'lock' : 'message-circle') as 'lock' },
+  ];
 
-      {needsTemplate ? (
-        <View style={{ margin: 12, padding: 12, borderRadius: radius.md, backgroundColor: c.warning + '1A', gap: 8 }}>
-          <T size={13} color={c.warningText}>
-            The 24-hour WhatsApp window has closed. You can only start the conversation again with an approved template.
-          </T>
-          <Button label={approved.length ? 'Send a template' : 'No approved templates'} disabled={!approved.length} variant="secondary" icon="file-text" onPress={() => setSheet('template')} />
-        </View>
-      ) : (
-        <>
-          {files.length ? (
-            <ScrollView horizontal style={{ paddingHorizontal: 12, paddingTop: 8 }} contentContainerStyle={{ gap: 6 }}>
-              {files.map((f, i) => (
-                <Pressable key={f.uri + i} onPress={() => setFiles((all) => all.filter((_, j) => j !== i))} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 4, borderRadius: radius.sm, backgroundColor: c.secondary }}>
-                  <Icon name="paperclip" size={12} />
-                  <T size={12} numberOfLines={1} style={{ maxWidth: 140 }}>
-                    {f.name}
-                  </T>
-                  <Icon name="x" size={12} />
-                </Pressable>
-              ))}
-            </ScrollView>
-          ) : null}
-          {macroActions?.actions.length ? (
-            <T size={11} muted style={{ paddingHorizontal: 16, paddingTop: 6 }}>
-              Macro actions run after sending.
-            </T>
-          ) : null}
-          <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 6, paddingHorizontal: 8, paddingTop: 6 }}>
-            <Pressable onPress={() => setSheet('attach')} hitSlop={6} style={{ padding: 8 }}>
-              <Icon name="paperclip" size={20} />
-            </Pressable>
-            <Pressable onPress={() => setSheet('macro')} hitSlop={6} style={{ padding: 8 }}>
-              <Icon name="zap" size={20} />
-            </Pressable>
-            <TextInput
-              value={text}
-              onChangeText={setText}
-              placeholder={mode === 'note' ? 'Add a private note…' : 'Write a reply…'}
-              placeholderTextColor={c.foregroundLighter}
-              multiline
-              style={{
-                flex: 1,
-                maxHeight: 140,
-                minHeight: 38,
-                paddingHorizontal: 12,
-                paddingTop: 9,
-                paddingBottom: 9,
-                borderRadius: radius.lg,
-                borderWidth: StyleSheet.hairlineWidth,
-                borderColor: c.input,
-                backgroundColor: mode === 'note' ? c.private : c.card,
-                color: c.foreground,
-                fontFamily: fonts.regular,
-                fontSize: 15,
-              }}
-            />
-            <Pressable
-              onPress={send}
-              disabled={sending || (!text.trim() && !files.length)}
-              style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: c.primary, alignItems: 'center', justifyContent: 'center', opacity: sending || (!text.trim() && !files.length) ? 0.4 : 1 }}>
-              <Icon name={sending ? 'loader' : 'arrow-up'} size={20} color={c.primaryForeground} />
-            </Pressable>
-          </View>
-        </>
-      )}
+  function onMore(key: string) {
+    setAttachSheet(false);
+    if (key === 'macro') router.push({ pathname: '/conversation/[uuid]/macros', params: { uuid: conv.uuid, view: mode === 'note' ? 'adding_private_note' : 'replying' } });
+    else if (key === 'mode') setMode((m) => (m === 'reply' ? 'note' : 'reply'));
+    else pick(key as 'photo' | 'camera' | 'file');
+  }
 
-      <Sheet
-        visible={sheet === 'attach'}
-        title="Attach"
-        onClose={() => setSheet(null)}
-        onSelect={pickAttachment}
-        options={[
-          { key: 'photo', label: 'Photo or video', icon: 'image' },
-          { key: 'camera', label: 'Take photo', icon: 'camera' },
-          { key: 'file', label: 'File', icon: 'file' },
-        ]}
-      />
-      <Sheet
-        visible={sheet === 'macro'}
-        title="Macros"
-        onClose={() => setSheet(null)}
-        onSelect={pickMacro}
-        options={(macros.data ?? []).map((m) => ({ key: String(m.id), label: m.name, icon: 'zap' as const }))}
-        header={macros.isLoading ? <T muted style={{ paddingHorizontal: 20 }}>Loading…</T> : !macros.data?.length ? <T muted style={{ paddingHorizontal: 20 }}>No macros.</T> : null}
-      />
-      <Sheet
-        visible={sheet === 'template'}
-        title="WhatsApp templates"
-        onClose={() => setSheet(null)}
-        onSelect={(key) => {
-          setSheet(null);
-          setTemplate(approved.find((t) => String(t.id) === key) ?? null);
-        }}
-        options={approved.map((t) => ({ key: String(t.id), label: t.name, hint: t.body_content, icon: 'file-text' as const }))}
-      />
-      {template ? <TemplateForm conv={conv} template={template} onClose={() => setTemplate(null)} onSent={refresh} /> : null}
-    </View>
-  );
-}
-
-function TemplateForm({ conv, template, onClose, onSent }: { conv: Conversation; template: Template; onClose: () => void; onSent: () => void }) {
-  const c = useColors();
-  const insets = useSafeAreaInsets();
-  const params = useMemo(() => [...new Set([...(template.body_content.matchAll(/\{\{(\w+)\}\}/g))].map((m) => m[1]))], [template]);
-  const [values, setValues] = useState<Record<string, string>>({});
-  const [sending, setSending] = useState(false);
-  const preview = template.body_content.replace(/\{\{(\w+)\}\}/g, (_m, k) => values[k] || `{{${k}}}`);
-
-  async function send() {
-    setSending(true);
-    try {
-      const p: Record<string, string> = {};
-      for (const k of params) p[`body:${k}`] = values[k] ?? '';
-      await api(`/api/v1/conversations/${conv.uuid}/messages`, {
-        method: 'POST',
-        body: { sender_type: 'agent', private: false, message: '', attachments: [], whatsapp_template_id: template.id, whatsapp_template_params: p },
-      });
-      onSent();
-      onClose();
-    } catch (e) {
-      Alert.alert('Not sent', (e as Error).message);
-    } finally {
-      setSending(false);
+  function openMore() {
+    if (Platform.OS === 'ios') {
+      ActionSheetIOS.showActionSheetWithOptions({ options: [...MORE.map((m) => m.label), 'Cancel'], cancelButtonIndex: MORE.length }, (i) => i < MORE.length && onMore(MORE[i].key));
+    } else {
+      setAttachSheet(true);
     }
   }
 
   return (
-    <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <ScrollView style={{ backgroundColor: c.background }} contentContainerStyle={{ padding: 20, gap: 14, paddingBottom: insets.bottom + 20 }} keyboardShouldPersistTaps="handled">
-        <T weight="semibold" size={18}>
-          {template.name}
-        </T>
-        <View style={{ padding: 12, borderRadius: radius.lg, backgroundColor: c.secondary }}>
-          <T>{preview}</T>
-        </View>
-        {params.map((k) => (
-          <View key={k} style={{ gap: 4 }}>
-            <T size={13} weight="medium" muted>
-              Variable {`{{${k}}}`}
+    <KeyboardStickyView offset={{ closed: 0, opened: insets.bottom - 6 }} style={{ position: 'absolute', left: 0, right: 0, bottom: 0 }}>
+      <View onLayout={(e: LayoutChangeEvent) => onHeight(e.nativeEvent.layout.height)} style={{ paddingHorizontal: 10, paddingTop: 6, paddingBottom: insets.bottom + 6, gap: 8 }}>
+        {needsTemplate ? (
+          <Glass style={{ borderRadius: radius.lg + 6, padding: 14, gap: 10 }} fallback={c.card}>
+            <T size={13} color={c.warningText}>
+              The 24-hour WhatsApp window has closed. Start again with an approved template.
             </T>
-            <TextInput
-              value={values[k] ?? ''}
-              onChangeText={(v) => setValues((s) => ({ ...s, [k]: v }))}
-              style={{ borderWidth: StyleSheet.hairlineWidth, borderColor: c.input, borderRadius: radius.sm, padding: 10, color: c.foreground, fontFamily: fonts.regular, fontSize: 15, backgroundColor: c.card }}
-            />
-          </View>
-        ))}
-        <Button label="Send template" onPress={send} loading={sending} disabled={params.some((k) => !values[k])} />
-        <Button label="Cancel" variant="ghost" onPress={onClose} />
-      </ScrollView>
-    </Modal>
+            <Pressable onPress={() => router.push({ pathname: '/conversation/[uuid]/templates', params: { uuid: conv.uuid } })} style={{ alignSelf: 'flex-start' }}>
+              <Glass interactive tint={c.primary} style={{ borderRadius: radius.full, paddingHorizontal: 16, paddingVertical: 9 }}>
+                <T weight="semibold" size={14} color={c.primaryForeground}>
+                  Send a template
+                </T>
+              </Glass>
+            </Pressable>
+            <Pressable onPress={() => setMode('note')}>
+              <T size={13} color={c.primary}>
+                Or add a private note
+              </T>
+            </Pressable>
+          </Glass>
+        ) : null}
+
+        {files.length || macro || mode === 'note' ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingHorizontal: 4 }} keyboardShouldPersistTaps="handled">
+            {mode === 'note' ? (
+              <Pressable onPress={() => setMode('reply')}>
+                <Glass tint={c.private} style={{ borderRadius: radius.full, paddingHorizontal: 10, paddingVertical: 5, flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                  <Icon name="lock" size={12} color={c.warningText} />
+                  <T size={12} weight="medium" color={c.warningText}>
+                    Private note
+                  </T>
+                  <Icon name="x" size={12} color={c.warningText} />
+                </Glass>
+              </Pressable>
+            ) : null}
+            {macro?.actions.length ? (
+              <Pressable onPress={() => setMacro(null)}>
+                <Glass style={{ borderRadius: radius.full, paddingHorizontal: 10, paddingVertical: 5, flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                  <Icon name="zap" size={12} color={c.primary} />
+                  <T size={12}>Macro actions run on send</T>
+                  <Icon name="x" size={12} />
+                </Glass>
+              </Pressable>
+            ) : null}
+            {files.map((f, i) => (
+              <Pressable key={f.uri + i} onPress={() => setFiles((all) => all.filter((_, j) => j !== i))}>
+                <Glass style={{ borderRadius: radius.full, paddingHorizontal: 10, paddingVertical: 5, flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                  <Icon name="paperclip" size={12} />
+                  <T size={12} numberOfLines={1} style={{ maxWidth: 150 }}>
+                    {f.name}
+                  </T>
+                  <Icon name="x" size={12} />
+                </Glass>
+              </Pressable>
+            ))}
+          </ScrollView>
+        ) : null}
+
+        {!needsTemplate ? (
+          <GlassGroup spacing={10} style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
+            <Pressable onPress={openMore} hitSlop={6}>
+              <Glass interactive style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' }}>
+                <Icon name="plus" size={22} color={c.foreground} />
+              </Glass>
+            </Pressable>
+            <Glass
+              tint={mode === 'note' ? c.private : undefined}
+              fallback={mode === 'note' ? c.private : c.card}
+              style={{ flex: 1, minHeight: 44, borderRadius: 22, justifyContent: 'center', paddingHorizontal: 16, paddingVertical: 4 }}>
+              <TextInput
+                nativeID={COMPOSER_INPUT_ID}
+                value={text}
+                onChangeText={setText}
+                placeholder={mode === 'note' ? 'Private note…' : whatsapp ? 'WhatsApp message' : 'Reply…'}
+                placeholderTextColor={c.foregroundLighter}
+                multiline
+                style={{ maxHeight: 150, paddingTop: 8, paddingBottom: 8, color: c.foreground, fontFamily: fonts.regular, fontSize: 16 }}
+              />
+            </Glass>
+            <Pressable onPress={send} disabled={!canSend} hitSlop={6}>
+              <Glass interactive tint={canSend ? c.primary : undefined} fallback={canSend ? c.primary : c.muted} style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' }}>
+                {sending ? <ActivityIndicator color={c.primaryForeground} /> : <Icon name="arrow-up" size={22} color={canSend ? c.primaryForeground : c.mutedForeground} />}
+              </Glass>
+            </Pressable>
+          </GlassGroup>
+        ) : null}
+      </View>
+
+      <Sheet visible={attachSheet} title="Add" onClose={() => setAttachSheet(false)} onSelect={onMore} options={MORE} />
+    </KeyboardStickyView>
   );
 }
