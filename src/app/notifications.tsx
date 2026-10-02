@@ -4,6 +4,7 @@ import { View } from 'react-native';
 
 import { OnboardingScreen } from '@/components/onboarding';
 import { Button, Icon, T } from '@/components/ui';
+import { enableMobileDefaults } from '@/lib/notification-prefs';
 import { registerForPush } from '@/lib/push';
 import { radius, useColors } from '@/lib/theme';
 
@@ -15,7 +16,8 @@ export default function NotificationsOnboarding() {
 
   async function enable() {
     setBusy(true);
-    await registerForPush().catch(() => null);
+    const status = await registerForPush().catch(() => null);
+    if (status === 'registered') await enableMobileDefaults().catch(() => {});
     setBusy(false);
     router.back();
   }

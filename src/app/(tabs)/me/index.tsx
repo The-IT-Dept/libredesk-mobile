@@ -1,9 +1,9 @@
 import Constants from 'expo-constants';
-import { Stack } from 'expo-router';
+import { Stack, useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
 
-import { Avatar, Button, T } from '@/components/ui';
+import { Avatar, Button, Icon, T } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { fullName } from '@/lib/format';
@@ -15,6 +15,7 @@ export default function Me() {
   const { user, server, logout, refreshUser } = useAuth();
   const [push, setPush] = useState(pushStatus());
   const [busy, setBusy] = useState(false);
+  const router = useRouter();
   const away = user?.availability_status === 'away_manual';
 
   async function setAway(v: boolean) {
@@ -85,6 +86,16 @@ export default function Me() {
             />
           </View>
         </View>
+
+        <Pressable onPress={() => router.push('/me/notifications')} style={[card, { flexDirection: 'row', alignItems: 'center' }]}>
+          <View style={{ flex: 1 }}>
+            <T weight="medium">Notification settings</T>
+            <T size={12} muted>
+              Choose what reaches your phone
+            </T>
+          </View>
+          <Icon name="chevron-right" />
+        </Pressable>
 
         <View style={card}>
           <T size={12} muted>
