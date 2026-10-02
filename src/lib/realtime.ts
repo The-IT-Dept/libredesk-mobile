@@ -6,6 +6,9 @@ import { AppState } from 'react-native';
 
 import { getSession } from './api';
 
+export type AgentTyping = { userId: number; isTyping: boolean; isPrivate: boolean };
+type TypingListener = (t: AgentTyping) => void;
+
 class Realtime {
   private ws: WebSocket | null = null;
   private qc: QueryClient | null = null;
@@ -15,6 +18,7 @@ class Realtime {
   private running = false;
   private subscribed: string | null = null;
   private listTimer: ReturnType<typeof setTimeout> | null = null;
+  private typingListeners = new Map<string, Set<TypingListener>>();
 
   constructor() {
     AppState.addEventListener('change', (s) => {
@@ -41,6 +45,20 @@ class Realtime {
   subscribe(uuid: string | null) {
     this.subscribed = uuid;
     if (uuid) this.send({ type: 'conversation_subscribe', data: { conversation_uuid: uuid } });
+  }
+
+  // Other agents typing in a conversation (our fork's agent_typing event).
+  onAgentTyping(uuid: string, fn: TypingListener) {
+    const set = this.typingListeners.get(uuid) ?? new Set();
+    set.add(fn);
+    this.typingListeners.set(uuid, set);
+    return () => {
+      set.delete(fn);
+    };
+  }
+
+  sendTyping(uuid: string, isTyping: boolean, isPrivate: boolean) {
+    this.send({ type: 'typing', data: { conversation_uuid: uuid, is_typing: isTyping, is_private_message: isPrivate } });
   }
 
   private send(msg: unknown) {
@@ -114,6 +132,9 @@ class Realtime {
       case 'conversation_update':
         this.qc.invalidateQueries({ queryKey: ['conversation', d.uuid] });
         this.refreshLists();
+        break;
+      case 'agent_typing':
+        this.typingListeners.get(d.conversation_uuid)?.forEach((fn) => fn({ userId: d.user_id, isTyping: !!d.is_typing, isPrivate: !!d.is_private_message }));
         break;
       case 'message_update':
         this.qc.invalidateQueries({ queryKey: ['messages', d.conversation_uuid] });

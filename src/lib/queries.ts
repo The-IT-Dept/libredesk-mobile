@@ -13,6 +13,17 @@ export type ListSource =
 
 export type StatusFilter = 'open' | 'snoozed' | 'done';
 
+// The web app's sort presets.
+export const SORTS = {
+  newest: { label: 'Newest activity', order_by: 'conversations.last_message_at', order: 'desc' },
+  oldest: { label: 'Oldest activity', order_by: 'conversations.last_message_at', order: 'asc' },
+  waiting: { label: 'Waiting longest', order_by: 'conversations.waiting_since', order: 'asc' },
+  sla: { label: 'Next SLA target', order_by: 'conversations.next_sla_deadline_at', order: 'asc' },
+  priority: { label: 'Priority', order_by: 'conversations.priority_id', order: 'desc' },
+  started: { label: 'Recently started', order_by: 'conversations.created_at', order: 'desc' },
+} as const;
+export type SortKey = keyof typeof SORTS;
+
 function endpoint(src: ListSource) {
   switch (src.kind) {
     case 'team':
@@ -59,16 +70,16 @@ function statusFilter(filter: StatusFilter, statuses: Named[] | undefined) {
   return JSON.stringify([{ model: 'conversations', field: 'status_id', operator: 'in', value: JSON.stringify(ids) }]);
 }
 
-export function useConversationList(src: ListSource, filter: StatusFilter) {
+export function useConversationList(src: ListSource, filter: StatusFilter, sort: SortKey = 'newest') {
   const { data: statuses } = useStatuses();
   const filters = src.kind === 'view' ? undefined : statusFilter(filter, statuses);
   return useInfiniteQuery({
-    queryKey: ['lists', src.kind, 'id' in src ? src.id : 0, src.kind === 'view' ? 'view' : filter],
+    queryKey: ['lists', src.kind, 'id' in src ? src.id : 0, src.kind === 'view' ? 'view' : filter, sort],
     enabled: src.kind === 'view' || !!statuses,
     initialPageParam: 1,
     queryFn: ({ pageParam }) =>
       api<Page<ConversationListItem>>(endpoint(src), {
-        query: { page: pageParam, page_size: 25, order_by: 'conversations.last_message_at', order: 'desc', filters },
+        query: { page: pageParam, page_size: 25, order_by: SORTS[sort].order_by, order: SORTS[sort].order, filters },
       }),
     getNextPageParam: (last) => (last.page < last.total_pages ? last.page + 1 : undefined),
   });

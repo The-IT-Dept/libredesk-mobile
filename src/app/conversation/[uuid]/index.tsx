@@ -8,12 +8,12 @@ import { KeyboardChatScrollView, KeyboardGestureArea } from 'react-native-keyboa
 import { useSharedValue, type SharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { COMPOSER_INPUT_ID, Composer } from '@/components/composer';
+import { COMPOSER_INPUT_ID, Composer, type Draft } from '@/components/composer';
 import { MessageBubble } from '@/components/message';
-import { Avatar, ChannelIcon, Empty, Pill, PriorityBars, T } from '@/components/ui';
+import { Avatar, ChannelIcon, Empty, Pill, PriorityBars, SlaChip, T } from '@/components/ui';
 import { api, type Page } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { fullName } from '@/lib/format';
+import { fullName, slaBadges } from '@/lib/format';
 import { setOpenConversation } from '@/lib/push';
 import { useAgents, usePriorities, useStatuses, useTags, useTeams } from '@/lib/queries';
 import { realtime } from '@/lib/realtime';
@@ -99,6 +99,13 @@ function ThreadHeader({ d, assignee, team }: { d: Conversation; assignee?: strin
           <Pill key={t} label={`#${t}`} tone="muted" />
         ))}
       </View>
+      {slaBadges(d).length ? (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 6 }}>
+          {slaBadges(d).map((b) => (
+            <SlaChip key={b.label} {...b} />
+          ))}
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -142,6 +149,9 @@ export default function ConversationScreen() {
       scrollToEnd(true);
     }
   }, [thread.length, scrollToEnd]);
+  // Drafts are shared with the web app; the composer starts from this conversation's draft.
+  const drafts = useQuery({ queryKey: ['drafts'], queryFn: () => api<Draft[]>('/api/v1/drafts'), staleTime: 0 });
+  const draft = drafts.data?.find((x) => x.conversation_uuid === uuid && x.type === 'reply') ?? drafts.data?.find((x) => x.conversation_uuid === uuid);
   const { data: agents } = useAgents();
   const { data: teams } = useTeams();
   const { data: statuses } = useStatuses();
@@ -326,8 +336,10 @@ export default function ConversationScreen() {
               ) : null
             }
           />
-          {d ? (
+          {d && !drafts.isLoading ? (
             <Composer
+              key={uuid}
+              draft={draft}
               conv={d}
               messages={messages}
               onHeight={onComposerHeight}

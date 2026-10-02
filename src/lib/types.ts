@@ -36,6 +36,13 @@ export type ConversationListItem = {
   assigned_team_id: number | null;
   unread_message_count: number;
   next_sla_deadline_at: string | null;
+  first_response_deadline_at?: string | null;
+  resolution_deadline_at?: string | null;
+  next_response_deadline_at?: string | null;
+  first_reply_at?: string | null;
+  resolved_at?: string | null;
+  next_response_met_at?: string | null;
+  waiting_since?: string | null;
 };
 
 export type Conversation = ConversationListItem & {

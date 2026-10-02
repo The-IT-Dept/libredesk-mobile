@@ -1,21 +1,32 @@
+import { useQueryClient } from '@tanstack/react-query';
+import * as Haptics from 'expo-haptics';
 import { Stack, useRouter } from 'expo-router';
 import * as Notifications from 'expo-notifications';
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, Platform, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Alert, FlatList, Platform, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 
-import { relativeTime, fullName } from '@/lib/format';
-import { useConversationList, type ListSource, type StatusFilter } from '@/lib/queries';
+import { api } from '@/lib/api';
+import { useAuth } from '@/lib/auth';
+import { fullName, relativeTime, slaBadges } from '@/lib/format';
+import { SORTS, useConversationList, useTeams, type ListSource, type SortKey, type StatusFilter } from '@/lib/queries';
 import { radius, useColors } from '@/lib/theme';
 import type { ConversationListItem } from '@/lib/types';
-import { Avatar, ChannelIcon, Empty, Icon, PriorityBars, T } from './ui';
+import { Avatar, ChannelIcon, Empty, Icon, PriorityBars, Sheet, SlaChip, T } from './ui';
 
-export function Row({ item, onPress }: { item: ConversationListItem; onPress: () => void }) {
+export function Row({ item, onPress, onLongPress, selecting, selected }: { item: ConversationListItem; onPress: () => void; onLongPress?: () => void; selecting?: boolean; selected?: boolean }) {
   const c = useColors();
   const unread = (item.unread_message_count ?? 0) > 0;
+  const sla = slaBadges(item);
   return (
     <Pressable
       onPress={onPress}
-      style={({ pressed }) => ({ flexDirection: 'row', gap: 12, paddingHorizontal: 16, paddingVertical: 12, backgroundColor: pressed ? c.accent : 'transparent' })}>
+      onLongPress={onLongPress}
+      style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 12, backgroundColor: selected ? c.primary + '18' : pressed ? c.accent : 'transparent' })}>
+      {selecting ? (
+        <View style={{ width: 22, height: 22, borderRadius: 11, borderWidth: 1.5, borderColor: selected ? c.primary : c.input, backgroundColor: selected ? c.primary : 'transparent', alignItems: 'center', justifyContent: 'center' }}>
+          {selected ? <Icon name="check" size={14} color={c.primaryForeground} /> : null}
+        </View>
+      ) : null}
       <Avatar person={item.contact} />
       <View style={{ flex: 1, gap: 2 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
@@ -46,9 +57,14 @@ export function Row({ item, onPress }: { item: ConversationListItem; onPress: ()
             </View>
           ) : null}
         </View>
-        <T size={11} muted numberOfLines={1}>
-          #{item.reference_number} · {item.inbox_name}
-        </T>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          <T size={11} muted numberOfLines={1}>
+            #{item.reference_number} · {item.inbox_name}
+          </T>
+          {sla.slice(0, 2).map((b) => (
+            <SlaChip key={b.label} {...b} />
+          ))}
+        </View>
       </View>
     </Pressable>
   );
@@ -63,9 +79,18 @@ const FILTERS: { key: StatusFilter; label: string }[] = [
 export function ConversationList({ source, setBadge }: { source: ListSource; setBadge?: boolean }) {
   const c = useColors();
   const router = useRouter();
+  const qc = useQueryClient();
+  const { user } = useAuth();
+  const { data: teams } = useTeams();
   const [filter, setFilter] = useState<StatusFilter>('open');
-  const q = useConversationList(source, filter);
+  const [sort, setSort] = useState<SortKey>('newest');
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [sheet, setSheet] = useState<null | 'bulk' | 'team'>(null);
+  const [working, setWorking] = useState(false);
+  const q = useConversationList(source, filter, sort);
   const items = useMemo(() => q.data?.pages.flatMap((p) => p.results) ?? [], [q.data]);
+  const ios = Platform.OS === 'ios';
 
   // The app icon badge counts unread conversations assigned to me.
   useEffect(() => {
@@ -74,74 +99,198 @@ export function ConversationList({ source, setBadge }: { source: ListSource; set
     }
   }, [setBadge, filter, q.data, items]);
 
-  // iOS: a native (Liquid Glass) header menu picks the status filter; Android keeps chips.
-  const iosMenu =
-    source.kind !== 'view' && Platform.OS === 'ios' ? (
+  function toggle(uuid: string) {
+    setSelected((s) => {
+      const n = new Set(s);
+      if (n.has(uuid)) n.delete(uuid);
+      else n.add(uuid);
+      return n;
+    });
+  }
+  function startSelecting(uuid?: string) {
+    Haptics.selectionAsync().catch(() => {});
+    setSelecting(true);
+    setSelected(new Set(uuid ? [uuid] : []));
+  }
+  function stopSelecting() {
+    setSelecting(false);
+    setSelected(new Set());
+  }
+
+  // Bulk actions run per conversation (Libredesk has no bulk endpoint).
+  async function bulk(path: string, body?: unknown) {
+    setSheet(null);
+    setWorking(true);
+    const uuids = [...selected];
+    const results = await Promise.allSettled(uuids.map((u) => api(`/api/v1/conversations/${u}${path}`, { method: 'PUT', body })));
+    setWorking(false);
+    const failed = results.filter((r) => r.status === 'rejected').length;
+    if (failed) Alert.alert(`${failed} of ${uuids.length} failed`, (results.find((r) => r.status === 'rejected') as PromiseRejectedResult).reason?.message);
+    else Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+    stopSelecting();
+    qc.invalidateQueries({ queryKey: ['lists'] });
+    qc.invalidateQueries({ queryKey: ['counts'] });
+  }
+
+  const n = selected.size;
+  const toolbars = !ios ? null : selecting ? (
+    <>
       <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Menu icon={filter === 'open' ? 'line.3.horizontal.decrease.circle' : 'line.3.horizontal.decrease.circle.fill'} title="Show">
-          {FILTERS.map((f) => (
-            <Stack.Toolbar.MenuAction key={f.key} isOn={filter === f.key} onPress={() => setFilter(f.key)}>
-              {f.label}
+        <Stack.Toolbar.Button onPress={stopSelecting} variant="done">
+          Done
+        </Stack.Toolbar.Button>
+      </Stack.Toolbar>
+      {/* Bottom Liquid Glass toolbar with the bulk actions. */}
+      <Stack.Toolbar>
+        <Stack.Toolbar.Button icon="person.crop.circle.badge.checkmark" disabled={!n || working} onPress={() => bulk('/assignee/user', { assignee_id: user!.id })} />
+        <Stack.Toolbar.Spacer />
+        <Stack.Toolbar.Menu icon="person.3" disabled={!n || working} title="Move to team">
+          {(teams ?? []).map((t) => (
+            <Stack.Toolbar.MenuAction key={t.id} onPress={() => bulk('/assignee/team', { assignee_id: t.id })}>
+              {`${t.emoji ?? ''} ${t.name}`.trim()}
             </Stack.Toolbar.MenuAction>
           ))}
         </Stack.Toolbar.Menu>
+        <Stack.Toolbar.Spacer />
+        <Stack.Toolbar.Menu icon="moon.zzz" disabled={!n || working} title="Snooze">
+          {[
+            ['4h', '4 hours'],
+            ['24h', 'Tomorrow'],
+            ['168h', 'Next week'],
+          ].map(([k, l]) => (
+            <Stack.Toolbar.MenuAction key={k} onPress={() => bulk('/status', { status: 'Snoozed', snoozed_until: k })}>
+              {l}
+            </Stack.Toolbar.MenuAction>
+          ))}
+        </Stack.Toolbar.Menu>
+        <Stack.Toolbar.Spacer />
+        <Stack.Toolbar.Button icon="checkmark.circle" variant="prominent" disabled={!n || working} onPress={() => bulk('/status', { status: 'Resolved' })} />
       </Stack.Toolbar>
-    ) : null;
+    </>
+  ) : (
+    <Stack.Toolbar placement="right">
+      <Stack.Toolbar.Menu icon={filter === 'open' && sort === 'newest' ? 'line.3.horizontal.decrease.circle' : 'line.3.horizontal.decrease.circle.fill'} title="List">
+        <Stack.Toolbar.MenuAction icon="checkmark.circle" onPress={() => startSelecting()}>
+          Select
+        </Stack.Toolbar.MenuAction>
+        {source.kind !== 'view' ? (
+          <Stack.Toolbar.Menu inline title="Show">
+            {FILTERS.map((f) => (
+              <Stack.Toolbar.MenuAction key={f.key} isOn={filter === f.key} onPress={() => setFilter(f.key)}>
+                {f.label}
+              </Stack.Toolbar.MenuAction>
+            ))}
+          </Stack.Toolbar.Menu>
+        ) : null}
+        <Stack.Toolbar.Menu icon="arrow.up.arrow.down" title="Sort">
+          {(Object.keys(SORTS) as SortKey[]).map((k) => (
+            <Stack.Toolbar.MenuAction key={k} isOn={sort === k} onPress={() => setSort(k)}>
+              {SORTS[k].label}
+            </Stack.Toolbar.MenuAction>
+          ))}
+        </Stack.Toolbar.Menu>
+      </Stack.Toolbar.Menu>
+    </Stack.Toolbar>
+  );
 
-  const header =
-    source.kind === 'view' ? null : Platform.OS === 'ios' ? (
-      filter !== 'open' ? (
-        <T size={13} muted style={{ paddingHorizontal: 16, paddingVertical: 6 }}>
-          Showing {FILTERS.find((f) => f.key === filter)?.label.toLowerCase()} conversations
-        </T>
-      ) : null
-    ) : (
-      <View style={{ flexDirection: 'row', gap: 6, paddingHorizontal: 16, paddingVertical: 8 }}>
-        {FILTERS.map((f) => (
-          <Pressable
-            key={f.key}
-            onPress={() => setFilter(f.key)}
-            style={{
-              paddingHorizontal: 12,
-              paddingVertical: 6,
-              borderRadius: radius.full,
-              backgroundColor: filter === f.key ? c.primary : c.secondary,
-              borderWidth: StyleSheet.hairlineWidth,
-              borderColor: filter === f.key ? c.primary : c.border,
-            }}>
-            <T size={13} weight="medium" color={filter === f.key ? c.primaryForeground : c.foreground}>
-              {f.label}
-            </T>
-          </Pressable>
-        ))}
-      </View>
-    );
+  const header = ios ? (
+    selecting ? (
+      <T size={13} muted style={{ paddingHorizontal: 16, paddingVertical: 6 }}>
+        {n ? `${n} selected` : 'Tap conversations to select them'}
+      </T>
+    ) : filter !== 'open' || sort !== 'newest' ? (
+      <T size={13} muted style={{ paddingHorizontal: 16, paddingVertical: 6 }}>
+        {source.kind !== 'view' ? `${FILTERS.find((f) => f.key === filter)?.label} · ` : ''}
+        {SORTS[sort].label}
+      </T>
+    ) : null
+  ) : (
+    <View style={{ flexDirection: 'row', gap: 6, paddingHorizontal: 16, paddingVertical: 8, flexWrap: 'wrap' }}>
+      {(source.kind === 'view' ? [] : FILTERS).map((f) => (
+        <Pressable
+          key={f.key}
+          onPress={() => setFilter(f.key)}
+          style={{
+            paddingHorizontal: 12,
+            paddingVertical: 6,
+            borderRadius: radius.full,
+            backgroundColor: filter === f.key ? c.primary : c.secondary,
+            borderWidth: StyleSheet.hairlineWidth,
+            borderColor: filter === f.key ? c.primary : c.border,
+          }}>
+          <T size={13} weight="medium" color={filter === f.key ? c.primaryForeground : c.foreground}>
+            {f.label}
+          </T>
+        </Pressable>
+      ))}
+      {selecting ? (
+        <Pressable onPress={() => setSheet('bulk')} style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: radius.full, backgroundColor: c.primary }}>
+          <T size={13} weight="medium" color={c.primaryForeground}>
+            Actions ({n})
+          </T>
+        </Pressable>
+      ) : null}
+    </View>
+  );
 
   return (
     <>
-    {iosMenu}
-    <FlatList
-      data={items}
-      keyExtractor={(i) => i.uuid}
-      contentInsetAdjustmentBehavior="automatic"
-      style={{ backgroundColor: c.background }}
-      ListHeaderComponent={header}
-      renderItem={({ item }) => <Row item={item} onPress={() => router.push({ pathname: '/conversation/[uuid]', params: { uuid: item.uuid } })} />}
-      ItemSeparatorComponent={() => <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: c.border, marginLeft: 68 }} />}
-      onEndReached={() => q.hasNextPage && !q.isFetchingNextPage && q.fetchNextPage()}
-      onEndReachedThreshold={0.4}
-      refreshControl={<RefreshControl refreshing={q.isRefetching && !q.isFetchingNextPage} onRefresh={() => q.refetch()} tintColor={c.primary} />}
-      ListEmptyComponent={
-        q.isLoading ? (
-          <ActivityIndicator style={{ marginTop: 48 }} color={c.primary} />
-        ) : q.isError ? (
-          <Empty icon="wifi-off" title="Couldn't load conversations" subtitle={(q.error as Error).message} />
-        ) : (
-          <Empty title="Nothing here" subtitle={filter === 'open' ? "You're all caught up." : undefined} />
-        )
-      }
-      ListFooterComponent={q.isFetchingNextPage ? <ActivityIndicator style={{ margin: 16 }} color={c.primary} /> : null}
-    />
+      {toolbars}
+      <FlatList
+        data={items}
+        keyExtractor={(i) => i.uuid}
+        contentInsetAdjustmentBehavior="automatic"
+        style={{ backgroundColor: c.background }}
+        ListHeaderComponent={header}
+        renderItem={({ item }) => (
+          <Row
+            item={item}
+            selecting={selecting}
+            selected={selected.has(item.uuid)}
+            onLongPress={() => (selecting ? toggle(item.uuid) : startSelecting(item.uuid))}
+            onPress={() => (selecting ? toggle(item.uuid) : router.push({ pathname: '/conversation/[uuid]', params: { uuid: item.uuid } }))}
+          />
+        )}
+        ItemSeparatorComponent={() => <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: c.border, marginLeft: selecting ? 102 : 68 }} />}
+        onEndReached={() => q.hasNextPage && !q.isFetchingNextPage && q.fetchNextPage()}
+        onEndReachedThreshold={0.4}
+        refreshControl={<RefreshControl refreshing={q.isRefetching && !q.isFetchingNextPage} onRefresh={() => q.refetch()} tintColor={c.primary} />}
+        ListEmptyComponent={
+          q.isLoading ? (
+            <ActivityIndicator style={{ marginTop: 48 }} color={c.primary} />
+          ) : q.isError ? (
+            <Empty icon="wifi-off" title="Couldn't load conversations" subtitle={(q.error as Error).message} />
+          ) : (
+            <Empty title="Nothing here" subtitle={filter === 'open' ? "You're all caught up." : undefined} />
+          )
+        }
+        ListFooterComponent={q.isFetchingNextPage || working ? <ActivityIndicator style={{ margin: 16 }} color={c.primary} /> : null}
+      />
+      {/* Android: bulk actions in a sheet. */}
+      <Sheet
+        visible={sheet === 'bulk'}
+        title={`${n} selected`}
+        onClose={() => setSheet(null)}
+        onSelect={(k) => {
+          if (k === 'me') bulk('/assignee/user', { assignee_id: user!.id });
+          else if (k === 'resolve') bulk('/status', { status: 'Resolved' });
+          else if (k === 'team') setSheet('team');
+          else stopSelecting();
+        }}
+        options={[
+          { key: 'me', label: 'Assign to me', icon: 'user-check' },
+          { key: 'resolve', label: 'Resolve', icon: 'check-circle' },
+          { key: 'team', label: 'Move to team…', icon: 'users' },
+          { key: 'cancel', label: 'Cancel selection', icon: 'x' },
+        ]}
+      />
+      <Sheet
+        visible={sheet === 'team'}
+        title="Move to team"
+        onClose={() => setSheet(null)}
+        onSelect={(k) => bulk('/assignee/team', { assignee_id: Number(k) })}
+        options={(teams ?? []).map((t) => ({ key: String(t.id), label: `${t.emoji ?? ''} ${t.name}`.trim() }))}
+      />
     </>
   );
 }

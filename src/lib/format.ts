@@ -86,3 +86,35 @@ export function splitQuoted(text: string): [string, string] {
 export function withinWhatsAppWindow(lastInbound?: string | null) {
   return !!lastInbound && Date.now() - new Date(lastInbound).getTime() < 24 * 3600 * 1000;
 }
+
+function span(ms: number) {
+  const m = Math.round(Math.abs(ms) / 60000);
+  if (m < 60) return `${m}m`;
+  const h = Math.round(m / 60);
+  return h < 48 ? `${h}h` : `${Math.round(h / 24)}d`;
+}
+
+export type SlaBadge = { label: string; overdue: boolean };
+
+// Libredesk's SLA badges: unmet first response, next response and resolution targets, with time left
+// or time overdue.
+export function slaBadges(c: {
+  first_response_deadline_at?: string | null;
+  first_reply_at?: string | null;
+  next_response_deadline_at?: string | null;
+  next_response_met_at?: string | null;
+  resolution_deadline_at?: string | null;
+  resolved_at?: string | null;
+}): SlaBadge[] {
+  const now = Date.now();
+  const out: SlaBadge[] = [];
+  const add = (name: string, deadline?: string | null, met?: string | null) => {
+    if (!deadline || met) return;
+    const left = new Date(deadline).getTime() - now;
+    out.push(left < 0 ? { label: `${name} overdue ${span(left)}`, overdue: true } : { label: `${name} in ${span(left)}`, overdue: false });
+  };
+  add('First reply', c.first_response_deadline_at, c.first_reply_at);
+  add('Next reply', c.next_response_deadline_at, c.next_response_met_at);
+  add('Resolve', c.resolution_deadline_at, c.resolved_at);
+  return out;
+}

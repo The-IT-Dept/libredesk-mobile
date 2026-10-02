@@ -253,3 +253,17 @@ export function Sheet({
     </Modal>
   );
 }
+
+// SLA countdown chip (amber while running, red once overdue).
+export function SlaChip({ label, overdue }: { label: string; overdue: boolean }) {
+  const c = useColors();
+  const tone = overdue ? c.destructive : c.warningText;
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 6, paddingVertical: 2, borderRadius: radius.sm, borderWidth: StyleSheet.hairlineWidth, borderColor: tone + '55', backgroundColor: tone + '14' }}>
+      <Feather name={overdue ? 'alert-circle' : 'clock'} size={11} color={tone} />
+      <T size={11} weight="medium" color={tone}>
+        {label}
+      </T>
+    </View>
+  );
+}
