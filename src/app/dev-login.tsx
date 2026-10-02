@@ -7,10 +7,10 @@ import { useAuth } from '@/lib/auth';
 export default function DevLogin() {
   const { server, token } = useLocalSearchParams<{ server: string; token: string }>();
   const { adoptSession } = useAuth();
+  const usable = __DEV__ && !!server && !!token;
   const [done, setDone] = useState(false);
   useEffect(() => {
-    if (__DEV__ && server && token) adoptSession(server, token).finally(() => setDone(true));
-    else setDone(true);
-  }, [server, token, adoptSession]);
-  return done ? <Redirect href="/" /> : null;
+    if (usable) adoptSession(server, token).finally(() => setDone(true));
+  }, [usable, server, token, adoptSession]);
+  return done || !usable ? <Redirect href="/" /> : null;
 }
