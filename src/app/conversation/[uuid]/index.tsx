@@ -170,6 +170,9 @@ export default function ConversationScreen() {
           headerShadowVisible: false,
           headerTintColor: c.primary,
           headerBackButtonDisplayMode: 'minimal',
+          // The thread is an inverted (flipped) list, which confuses iOS 26's scroll edge blur and
+          // draws a large blurred box over the messages, so turn the system effect off here.
+          scrollEdgeEffects: { top: 'hidden', bottom: 'hidden', left: 'hidden', right: 'hidden' },
           title: d ? fullName(d.contact) : '',
           headerTitleStyle: { fontFamily: fonts.semibold, color: c.foreground },
         }}
