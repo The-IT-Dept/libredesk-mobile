@@ -15,6 +15,9 @@ export default function Mine() {
   return (
     <>
       <Stack.Screen options={{ title: 'Assigned to me' }} />
+      <Stack.Toolbar placement="left">
+        <Stack.Toolbar.Button icon="square.and.pencil" onPress={() => router.push('/compose')} />
+      </Stack.Toolbar>
       <ConversationList source={{ kind: 'assigned' }} setBadge />
     </>
   );

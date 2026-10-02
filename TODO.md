@@ -1,7 +1,7 @@
 # Feature parity with the Libredesk web UI
 
 Daily use
-- [ ] 1. New conversation: outbound email, or WhatsApp via template (POST /api/v1/conversations)
+- [x] 1. New conversation: outbound email, or WhatsApp via template (POST /api/v1/conversations)
 - [x] 2. Email recipients: To/CC/BCC editing, reply-all prefill like the web
 - [x] 3. Contact panel: details (editable), previous conversations, custom attributes (contact + conversation)
 - [x] 4. @mentions in private notes (agents and teams)

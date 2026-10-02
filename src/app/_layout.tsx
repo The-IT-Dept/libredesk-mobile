@@ -77,6 +77,7 @@ function Root() {
             options={{ presentation: 'formSheet', headerShown: true, sheetAllowedDetents: [0.6, 1], sheetGrabberVisible: true, headerTransparent: true }}
           />
           <Stack.Screen name="notifications" options={{ presentation: 'modal' }} />
+          <Stack.Screen name="compose" options={{ presentation: 'modal', headerShown: true, headerTransparent: true }} />
         </Stack.Protected>
         <Stack.Protected guard={!user}>
           <Stack.Screen name="welcome" />
