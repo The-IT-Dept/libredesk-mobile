@@ -23,6 +23,7 @@ type AuthState = {
   login: (server: ServerInfo, email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
+  adoptSession: (server: string, token: string) => Promise<void>;
 };
 
 const AuthContext = createContext<AuthState | null>(null);
@@ -125,12 +126,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await clear();
   }, [clear]);
 
+  // Development only (the simulator): sign in with an existing device token from a deep link.
+  const adoptSession = useCallback(async (srv: string, token: string) => {
+    const s = { server: srv, token };
+    setSession(s);
+    await SecureStore.setItemAsync(SESSION_KEY, JSON.stringify(s));
+    setServer(srv);
+    setUser(await api<Agent>('/api/v1/agents/me'));
+    realtime.start();
+  }, []);
+
   const refreshUser = useCallback(async () => {
     setUser(await api<Agent>('/api/v1/agents/me'));
   }, []);
 
   return (
-    <AuthContext.Provider value={{ ready, user, server, savedServer, login, logout, refreshUser }}>{children}</AuthContext.Provider>
+    <AuthContext.Provider value={{ ready, user, server, savedServer, login, logout, refreshUser, adoptSession }}>{children}</AuthContext.Provider>
   );
 }
 

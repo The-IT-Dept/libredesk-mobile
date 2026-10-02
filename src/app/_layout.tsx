@@ -55,6 +55,7 @@ function Root() {
       <StatusBar style="auto" />
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.background } }}>
         <Stack.Screen name="index" />
+        <Stack.Screen name="dev-login" />
         <Stack.Protected guard={!!user}>
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="conversation/[uuid]/index" />
