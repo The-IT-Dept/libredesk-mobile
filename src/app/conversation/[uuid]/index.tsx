@@ -1,9 +1,8 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { useHeaderHeight } from 'expo-router/build/react-navigation/elements';
 import { forwardRef, useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, Platform, View, type ScrollViewProps } from 'react-native';
+import { ActivityIndicator, Alert, FlatList, View, type ScrollViewProps } from 'react-native';
 import { KeyboardChatScrollView, KeyboardGestureArea } from 'react-native-keyboard-controller';
 import { useSharedValue, type SharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -97,7 +96,6 @@ export default function ConversationScreen() {
   const c = useColors();
   const router = useRouter();
   const qc = useQueryClient();
-  const headerHeight = useHeaderHeight();
   const { user } = useAuth();
   const [composerHeight, setComposerHeight] = useState(60);
   const extra = useSharedValue(0);
@@ -165,8 +163,10 @@ export default function ConversationScreen() {
       <Stack.Screen
         options={{
           headerShown: true,
-          headerTransparent: Platform.OS === 'ios',
-          headerStyle: Platform.OS === 'ios' ? undefined : { backgroundColor: c.background },
+          // Solid header: with a transparent one, iOS 26 treats the inverted (flipped) thread as
+          // scrolling under the bar and frosts the whole list. The bar buttons are still glass.
+          headerTransparent: false,
+          headerStyle: { backgroundColor: c.background },
           headerShadowVisible: false,
           headerTintColor: c.primary,
           headerBackButtonDisplayMode: 'minimal',
@@ -268,7 +268,7 @@ export default function ConversationScreen() {
       ) : null}
 
       {conv.isError ? (
-        <View style={{ paddingTop: headerHeight }}>
+        <View>
           <Empty icon="alert-circle" title="Couldn't open this conversation" subtitle={(conv.error as Error).message} />
         </View>
       ) : (
@@ -279,8 +279,8 @@ export default function ConversationScreen() {
             keyExtractor={(m) => m.uuid}
             renderItem={({ item }) => <MessageBubble m={item} channel={d?.inbox_channel ?? ''} onRetry={(m) => act(() => put(`/messages/${m.uuid}/retry`))} />}
             renderScrollComponent={renderScroll}
-            // Inverted: paddingTop sits above the composer, paddingBottom below the glass header.
-            contentContainerStyle={{ paddingTop: composerHeight + 8, paddingBottom: headerHeight + 8 }}
+            // Inverted: paddingTop keeps the newest message clear of the floating composer.
+            contentContainerStyle={{ paddingTop: composerHeight + 8, paddingBottom: 8 }}
             onEndReached={() => msgs.hasNextPage && !msgs.isFetchingNextPage && msgs.fetchNextPage()}
             onEndReachedThreshold={0.5}
             ListFooterComponent={
