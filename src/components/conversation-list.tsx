@@ -3,7 +3,7 @@ import * as Haptics from 'expo-haptics';
 import { Stack, useRouter } from 'expo-router';
 import * as Notifications from 'expo-notifications';
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, Platform, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Alert, FlatList, Platform, Pressable, RefreshControl, StyleSheet, View, useWindowDimensions } from 'react-native';
 
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -11,6 +11,7 @@ import { fullName, relativeTime, slaBadges } from '@/lib/format';
 import { SORTS, useConversationList, useTeams, type ListSource, type SortKey, type StatusFilter } from '@/lib/queries';
 import { radius, useColors } from '@/lib/theme';
 import type { ConversationListItem } from '@/lib/types';
+import { ConversationView } from './conversation-view';
 import { Avatar, ChannelIcon, Empty, Icon, PriorityBars, Sheet, SlaChip, T } from './ui';
 
 export function Row({ item, onPress, onLongPress, selecting, selected }: { item: ConversationListItem; onPress: () => void; onLongPress?: () => void; selecting?: boolean; selected?: boolean }) {
@@ -91,6 +92,10 @@ export function ConversationList({ source, setBadge }: { source: ListSource; set
   const q = useConversationList(source, filter, sort);
   const items = useMemo(() => q.data?.pages.flatMap((p) => p.results) ?? [], [q.data]);
   const ios = Platform.OS === 'ios';
+  // iPad / wide screens: list on the left, the open conversation on the right.
+  const { width } = useWindowDimensions();
+  const wide = width >= 768;
+  const [current, setCurrent] = useState<string | null>(null);
 
   // The app icon badge counts unread conversations assigned to me.
   useEffect(() => {
@@ -236,19 +241,20 @@ export function ConversationList({ source, setBadge }: { source: ListSource; set
   return (
     <>
       {toolbars}
+      <View style={{ flex: 1, flexDirection: 'row' }}>
       <FlatList
         data={items}
         keyExtractor={(i) => i.uuid}
         contentInsetAdjustmentBehavior="automatic"
-        style={{ backgroundColor: c.background }}
+        style={wide ? { width: 380, flexGrow: 0, backgroundColor: c.background } : { backgroundColor: c.background }}
         ListHeaderComponent={header}
         renderItem={({ item }) => (
           <Row
             item={item}
             selecting={selecting}
-            selected={selected.has(item.uuid)}
+            selected={selected.has(item.uuid) || (wide && current === item.uuid)}
             onLongPress={() => (selecting ? toggle(item.uuid) : startSelecting(item.uuid))}
-            onPress={() => (selecting ? toggle(item.uuid) : router.push({ pathname: '/conversation/[uuid]', params: { uuid: item.uuid } }))}
+            onPress={() => (selecting ? toggle(item.uuid) : wide ? setCurrent(item.uuid) : router.push({ pathname: '/conversation/[uuid]', params: { uuid: item.uuid } }))}
           />
         )}
         ItemSeparatorComponent={() => <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: c.border, marginLeft: selecting ? 102 : 68 }} />}
@@ -266,6 +272,12 @@ export function ConversationList({ source, setBadge }: { source: ListSource; set
         }
         ListFooterComponent={q.isFetchingNextPage || working ? <ActivityIndicator style={{ margin: 16 }} color={c.primary} /> : null}
       />
+      {wide ? (
+        <View style={{ flex: 1, borderLeftWidth: StyleSheet.hairlineWidth, borderColor: c.border }}>
+          {current ? <ConversationView key={current} uuid={current} embedded /> : <Empty icon="message-square" title="Select a conversation" />}
+        </View>
+      ) : null}
+      </View>
       {/* Android: bulk actions in a sheet. */}
       <Sheet
         visible={sheet === 'bulk'}

@@ -18,4 +18,4 @@ Nice to have
 - [x] 13. Custom snooze date and time
 - [x] 14. Profile: name and avatar
 - [ ] 15. Notification email links open in the app (universal links)
-- [ ] 16. iPad split view
+- [x] 16. iPad split view
