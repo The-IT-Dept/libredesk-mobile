@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "Libredesk",
-    "slug": "libredesk-mobile",
+    "slug": "mobile",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/brand/icon.png",
@@ -24,7 +24,10 @@
         "foregroundImage": "./assets/brand/android-foreground.png",
         "monochromeImage": "./assets/brand/android-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "permissions": [
+        "android.permission.RECORD_AUDIO"
+      ]
     },
     "plugins": [
       "expo-router",
@@ -62,6 +65,13 @@
     "experiments": {
       "typedRoutes": false,
       "reactCompiler": true
-    }
+    },
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "f65e0055-2dde-4052-b92c-84b8158c650a"
+      }
+    },
+    "owner": "nicko170"
   }
 }
