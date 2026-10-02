@@ -15,7 +15,10 @@
         "ITSAppUsesNonExemptEncryption": false,
         "NSPhotoLibraryUsageDescription": "Attach photos to replies.",
         "NSCameraUsageDescription": "Take photos to attach to replies."
-      }
+      },
+      "associatedDomains": [
+        "applinks:support.theitdept.au"
+      ]
     },
     "android": {
       "package": "au.theitdept.libredesk",

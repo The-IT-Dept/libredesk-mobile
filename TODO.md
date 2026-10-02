@@ -11,11 +11,11 @@ Daily use
 - [x] 8. Email HTML rendering (react-native-webview, auto height)
 
 Nice to have
-- [ ] 9. Notifications inbox (bell)
+- [x] 9. Notifications inbox (bell)
 - [x] 10. List sorting
 - [x] 11. Bulk actions (multi-select resolve / assign / team)
 - [x] 12. Message actions: copy, delete private note
 - [x] 13. Custom snooze date and time
-- [ ] 14. Profile: name and avatar
+- [x] 14. Profile: name and avatar
 - [ ] 15. Notification email links open in the app (universal links)
 - [ ] 16. iPad split view

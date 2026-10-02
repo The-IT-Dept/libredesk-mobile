@@ -33,7 +33,7 @@ export default function Me() {
     <>
       <Stack.Screen options={{ title: 'Me' }} />
       <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={{ padding: 16, gap: 16 }} style={{ backgroundColor: c.background }}>
-        <View style={[card, { flexDirection: 'row', alignItems: 'center' }]}>
+        <Pressable onPress={() => router.push('/me/profile')} style={[card, { flexDirection: 'row', alignItems: 'center' }]}>
           <Avatar person={user} size={52} />
           <View style={{ flex: 1 }}>
             <T weight="semibold" size={17}>
@@ -46,7 +46,8 @@ export default function Me() {
               {user?.roles?.join(', ')}
             </T>
           </View>
-        </View>
+          <Icon name="chevron-right" />
+        </Pressable>
 
         <View style={card}>
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
