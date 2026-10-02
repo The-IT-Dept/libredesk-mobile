@@ -2,8 +2,8 @@ import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-quer
 import * as Haptics from 'expo-haptics';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/build/react-navigation/elements';
-import { forwardRef, useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, Platform, View, type ScrollViewProps } from 'react-native';
+import { forwardRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, FlatList, Platform, View, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollViewProps } from 'react-native';
 import { KeyboardChatScrollView, KeyboardGestureArea } from 'react-native-keyboard-controller';
 import { useSharedValue, type SharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -29,14 +29,15 @@ const SNOOZE = [
 ];
 
 // The thread's scroll view: keyboard-controller's chat scroll view, which lifts the messages with
-// the keyboard and allows interactive dismissal (their KeyboardChatScrollView example).
+// the keyboard and allows interactive dismissal (their KeyboardChatScrollView example, in its
+// non-inverted mode). The list is deliberately not inverted: a flipped scroll view makes iOS 26
+// draw its scroll edge (glass) blur over the whole thread.
 const ChatScroll = forwardRef<any, ScrollViewProps & { extra: SharedValue<number> }>(({ extra, ...props }, ref) => {
   const insets = useSafeAreaInsets();
   return (
     <KeyboardChatScrollView
       ref={ref}
       {...props}
-      inverted
       offset={insets.bottom - 6}
       extraContentPadding={extra}
       keyboardDismissMode="interactive"
@@ -109,7 +110,12 @@ export default function ConversationScreen() {
     queryFn: ({ pageParam }) => api<Page<Message>>(`/api/v1/conversations/${uuid}/messages`, { query: { page: pageParam, page_size: 30 } }),
     getNextPageParam: (last) => (last.page < last.total_pages ? last.page + 1 : undefined),
   });
+  // API pages are newest first; the composer wants that order, the list wants oldest first.
   const messages = useMemo(() => msgs.data?.pages.flatMap((p) => p.results) ?? [], [msgs.data]);
+  const thread = useMemo(() => [...messages].reverse(), [messages]);
+  const listRef = useRef<FlatList<Message>>(null);
+  const atStart = useRef(true);
+  const nearBottom = useRef(true);
   const { data: agents } = useAgents();
   const { data: teams } = useTeams();
   const { data: statuses } = useStatuses();
@@ -170,9 +176,6 @@ export default function ConversationScreen() {
           headerShadowVisible: false,
           headerTintColor: c.primary,
           headerBackButtonDisplayMode: 'minimal',
-          // The thread is an inverted (flipped) list, which confuses iOS 26's scroll edge blur and
-          // draws a large blurred box over the messages, so turn the system effect off here.
-          scrollEdgeEffects: { top: 'hidden', bottom: 'hidden', left: 'hidden', right: 'hidden' },
           title: d ? fullName(d.contact) : '',
           headerTitleStyle: { fontFamily: fonts.semibold, color: c.foreground },
         }}
@@ -274,16 +277,29 @@ export default function ConversationScreen() {
       ) : (
         <KeyboardGestureArea interpolator="ios" offset={composerHeight} textInputNativeID={COMPOSER_INPUT_ID} style={{ flex: 1 }}>
           <FlatList
-            inverted
-            data={messages}
+            ref={listRef}
+            data={thread}
             keyExtractor={(m) => m.uuid}
             renderItem={({ item }) => <MessageBubble m={item} channel={d?.inbox_channel ?? ''} onRetry={(m) => act(() => put(`/messages/${m.uuid}/retry`))} />}
             renderScrollComponent={renderScroll}
-            // Inverted: paddingTop sits above the composer, paddingBottom below the glass header.
-            contentContainerStyle={{ paddingTop: composerHeight + 8, paddingBottom: headerHeight + 8 }}
-            onEndReached={() => msgs.hasNextPage && !msgs.isFetchingNextPage && msgs.fetchNextPage()}
-            onEndReachedThreshold={0.5}
-            ListFooterComponent={
+            // Under the glass header at the top, clear of the floating composer at the bottom.
+            contentContainerStyle={{ paddingTop: headerHeight + 8, paddingBottom: composerHeight + 8 }}
+            // Keeps the view steady when older pages are prepended at the top.
+            maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
+            onContentSizeChange={() => {
+              // Open at the newest message, then follow new ones while already at the bottom.
+              if (!thread.length) return;
+              if (atStart.current || nearBottom.current) listRef.current?.scrollToEnd({ animated: !atStart.current });
+              atStart.current = false;
+            }}
+            onScroll={(e: NativeSyntheticEvent<NativeScrollEvent>) => {
+              const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
+              nearBottom.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 160;
+              // Near the top: load older messages.
+              if (!atStart.current && contentOffset.y < 300 && msgs.hasNextPage && !msgs.isFetchingNextPage) msgs.fetchNextPage();
+            }}
+            scrollEventThrottle={64}
+            ListHeaderComponent={
               msgs.hasNextPage || msgs.isLoading ? (
                 <ActivityIndicator style={{ margin: 20 }} color={c.primary} />
               ) : d ? (
