@@ -100,7 +100,7 @@ export default function ContactPanel() {
   return (
     <>
       <Stack.Screen options={{ title: 'Contact' }} />
-      <ScrollView contentContainerStyle={{ padding: 16, gap: 18, paddingTop: 60 }} keyboardShouldPersistTaps="handled">
+      <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={{ padding: 16, gap: 18 }} keyboardShouldPersistTaps="handled">
         <View style={{ alignItems: 'center', gap: 6 }}>
           <Avatar person={contact} size={72} />
           <T weight="semibold" size={20}>

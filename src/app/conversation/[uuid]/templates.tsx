@@ -52,7 +52,7 @@ export default function Templates() {
   return (
     <>
       <Stack.Screen options={{ title: chosen ? chosen.name : 'WhatsApp templates' }} />
-      <ScrollView contentContainerStyle={{ padding: 16, gap: 12 }} keyboardShouldPersistTaps="handled">
+      <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={{ padding: 16, gap: 12 }} keyboardShouldPersistTaps="handled">
         {!chosen ? (
           templates.isLoading ? (
             <ActivityIndicator color={c.primary} style={{ marginTop: 24 }} />

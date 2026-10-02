@@ -50,6 +50,7 @@ export default function Macros() {
       <FlatList
         data={macros.data ?? []}
         keyExtractor={(m) => String(m.id)}
+        contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={{ paddingVertical: 8 }}
         renderItem={({ item }) => (
           <Pressable

@@ -44,7 +44,7 @@ export default function Snooze() {
   return (
     <>
       <Stack.Screen options={{ title: 'Snooze until' }} />
-      <ScrollView contentContainerStyle={{ padding: 16, gap: 16 }}>
+      <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={{ padding: 16, gap: 16 }}>
         <View style={{ alignItems: 'center' }}>
           <DateTimePicker
             value={when}
