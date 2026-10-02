@@ -13,7 +13,7 @@ import { composerBus, type MacroPick } from '@/lib/composer-bus';
 import { textToHtml, withinWhatsAppWindow } from '@/lib/format';
 import { fonts, radius, useColors } from '@/lib/theme';
 import type { Conversation, Message } from '@/lib/types';
-import { Glass, GlassGroup } from './glass';
+import { Glass } from './glass';
 import { Icon, Sheet, T } from './ui';
 
 type LocalFile = { uri: string; name: string; type: string };
@@ -204,7 +204,7 @@ export function Composer({ conv, messages, onHeight }: { conv: Conversation; mes
         ) : null}
 
         {!needsTemplate ? (
-          <GlassGroup spacing={10} style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
             <Pressable onPress={openMore} hitSlop={6}>
               <Glass interactive style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' }}>
                 <Icon name="plus" size={22} color={c.foreground} />
@@ -229,7 +229,7 @@ export function Composer({ conv, messages, onHeight }: { conv: Conversation; mes
                 {sending ? <ActivityIndicator color={c.primaryForeground} /> : <Icon name="arrow-up" size={22} color={canSend ? c.primaryForeground : c.mutedForeground} />}
               </Glass>
             </Pressable>
-          </GlassGroup>
+          </View>
         ) : null}
       </View>
 

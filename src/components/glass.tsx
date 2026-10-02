@@ -1,4 +1,4 @@
-import { GlassContainer, GlassView } from 'expo-glass-effect';
+import { GlassView } from 'expo-glass-effect';
 import type { ReactNode } from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 
@@ -28,14 +28,4 @@ export function Glass({
     );
   }
   return <View style={[{ backgroundColor: fallback ?? tint ?? c.card, borderWidth: StyleSheet.hairlineWidth, borderColor: c.border }, style]}>{children}</View>;
-}
-
-export function GlassGroup({ children, style, spacing = 8 }: { children: ReactNode; style?: StyleProp<ViewStyle>; spacing?: number }) {
-  return hasGlass ? (
-    <GlassContainer spacing={spacing} style={style}>
-      {children}
-    </GlassContainer>
-  ) : (
-    <View style={style}>{children}</View>
-  );
 }
