@@ -1,7 +1,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, Switch, TextInput, View } from 'react-native';
 
 import { Avatar, Button, Icon, T } from '@/components/ui';
 import { api } from '@/lib/api';
@@ -100,7 +101,7 @@ export default function ContactPanel() {
   return (
     <>
       <Stack.Screen options={{ title: 'Contact' }} />
-      <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={{ padding: 16, gap: 18 }} keyboardShouldPersistTaps="handled">
+      <KeyboardAwareScrollView bottomOffset={24} contentInsetAdjustmentBehavior="automatic" contentContainerStyle={{ padding: 16, gap: 18 }} keyboardShouldPersistTaps="handled">
         <View style={{ alignItems: 'center', gap: 6 }}>
           <Avatar person={contact} size={72} />
           <T weight="semibold" size={20}>
@@ -215,7 +216,7 @@ export default function ContactPanel() {
           </View>
         ) : null}
         {edit ? <Button label="Cancel editing" variant="ghost" onPress={() => setEdit(null)} /> : null}
-      </ScrollView>
+      </KeyboardAwareScrollView>
     </>
   );
 }

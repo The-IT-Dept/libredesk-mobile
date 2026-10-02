@@ -1,7 +1,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { Button, Empty, Icon, T } from '@/components/ui';
 import { api } from '@/lib/api';
@@ -52,7 +53,7 @@ export default function Templates() {
   return (
     <>
       <Stack.Screen options={{ title: chosen ? chosen.name : 'WhatsApp templates' }} />
-      <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={{ padding: 16, gap: 12 }} keyboardShouldPersistTaps="handled">
+      <KeyboardAwareScrollView bottomOffset={24} contentInsetAdjustmentBehavior="automatic" contentContainerStyle={{ padding: 16, gap: 12 }} keyboardShouldPersistTaps="handled">
         {!chosen ? (
           templates.isLoading ? (
             <ActivityIndicator color={c.primary} style={{ marginTop: 24 }} />
@@ -91,7 +92,7 @@ export default function Templates() {
             <Button label="Choose another" variant="ghost" onPress={() => setChosen(null)} />
           </>
         )}
-      </ScrollView>
+      </KeyboardAwareScrollView>
     </>
   );
 }
