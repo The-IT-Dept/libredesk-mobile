@@ -43,7 +43,7 @@ async function upload(f: LocalFile) {
 // Floating composer: sticks to the keyboard (react-native-keyboard-controller) and is drawn in
 // Liquid Glass on iOS 26, so the thread scrolls underneath it. Reports its height so the list
 // can keep the last message clear of it.
-export function Composer({ conv, messages, onHeight }: { conv: Conversation; messages: Message[]; onHeight: (h: number) => void }) {
+export function Composer({ conv, messages, onHeight, onSent }: { conv: Conversation; messages: Message[]; onHeight: (h: number) => void; onSent?: () => void }) {
   const c = useColors();
   const qc = useQueryClient();
   const router = useRouter();
@@ -96,6 +96,7 @@ export function Composer({ conv, messages, onHeight }: { conv: Conversation; mes
         await api(`/api/v1/conversations/${conv.uuid}/macros/${macro.id}/apply`, { method: 'POST', body: macro.actions, raw: true });
       }
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      onSent?.();
       setText('');
       setFiles([]);
       setMacro(null);

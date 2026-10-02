@@ -32,11 +32,21 @@ const SNOOZE = [
 // the keyboard and allows interactive dismissal (their KeyboardChatScrollView example, in its
 // non-inverted mode). The list is deliberately not inverted: a flipped scroll view makes iOS 26
 // draw its scroll edge (glass) blur over the whole thread.
-const ChatScroll = forwardRef<any, ScrollViewProps & { extra: SharedValue<number> }>(({ extra, ...props }, ref) => {
+const ChatScroll = forwardRef<any, ScrollViewProps & { extra: SharedValue<number>; chatRef: { current: any } }>(({ extra, chatRef, ...props }, ref) => {
   const insets = useSafeAreaInsets();
+  // Hand the instance to both FlatList and the screen: scrolling to the end must go through
+  // KeyboardChatScrollView itself (it tracks the offset), as in keyboard-controller's example.
+  const setRef = useCallback(
+    (instance: any) => {
+      chatRef.current = instance;
+      if (typeof ref === 'function') ref(instance);
+      else if (ref) ref.current = instance;
+    },
+    [ref, chatRef],
+  );
   return (
     <KeyboardChatScrollView
-      ref={ref}
+      ref={setRef}
       {...props}
       offset={insets.bottom - 6}
       extraContentPadding={extra}
@@ -113,9 +123,25 @@ export default function ConversationScreen() {
   // API pages are newest first; the composer wants that order, the list wants oldest first.
   const messages = useMemo(() => msgs.data?.pages.flatMap((p) => p.results) ?? [], [msgs.data]);
   const thread = useMemo(() => [...messages].reverse(), [messages]);
-  const listRef = useRef<FlatList<Message>>(null);
-  const atStart = useRef(true);
+  const chatRef = useRef<any>(null);
+  const opened = useRef(false);
   const nearBottom = useRef(true);
+  const justSent = useRef(false);
+
+  // Open at the newest message; afterwards follow new messages when at the bottom or after sending.
+  const scrollToEnd = useCallback((animated: boolean) => {
+    requestAnimationFrame(() => chatRef.current?.scrollToEnd({ animated }));
+  }, []);
+  useEffect(() => {
+    if (!thread.length) return;
+    if (!opened.current) {
+      opened.current = true;
+      setTimeout(() => chatRef.current?.scrollToEnd({ animated: false }), 50);
+    } else if (justSent.current || nearBottom.current) {
+      justSent.current = false;
+      scrollToEnd(true);
+    }
+  }, [thread.length, scrollToEnd]);
   const { data: agents } = useAgents();
   const { data: teams } = useTeams();
   const { data: statuses } = useStatuses();
@@ -164,7 +190,7 @@ export default function ConversationScreen() {
   const resolved = d?.status_category === 'resolved';
   const mine = d?.assigned_user_id === user?.id;
 
-  const renderScroll = useCallback((props: ScrollViewProps) => <ChatScroll {...props} extra={extra} />, [extra]);
+  const renderScroll = useCallback((props: ScrollViewProps) => <ChatScroll {...props} extra={extra} chatRef={chatRef} />, [extra]);
 
   return (
     <View style={{ flex: 1, backgroundColor: c.background }}>
@@ -277,7 +303,6 @@ export default function ConversationScreen() {
       ) : (
         <KeyboardGestureArea interpolator="ios" offset={composerHeight} textInputNativeID={COMPOSER_INPUT_ID} style={{ flex: 1 }}>
           <FlatList
-            ref={listRef}
             data={thread}
             keyExtractor={(m) => m.uuid}
             renderItem={({ item }) => <MessageBubble m={item} channel={d?.inbox_channel ?? ''} onRetry={(m) => act(() => put(`/messages/${m.uuid}/retry`))} />}
@@ -286,17 +311,11 @@ export default function ConversationScreen() {
             contentContainerStyle={{ paddingTop: headerHeight + 8, paddingBottom: composerHeight + 8 }}
             // Keeps the view steady when older pages are prepended at the top.
             maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
-            onContentSizeChange={() => {
-              // Open at the newest message, then follow new ones while already at the bottom.
-              if (!thread.length) return;
-              if (atStart.current || nearBottom.current) listRef.current?.scrollToEnd({ animated: !atStart.current });
-              atStart.current = false;
-            }}
             onScroll={(e: NativeSyntheticEvent<NativeScrollEvent>) => {
               const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
               nearBottom.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 160;
               // Near the top: load older messages.
-              if (!atStart.current && contentOffset.y < 300 && msgs.hasNextPage && !msgs.isFetchingNextPage) msgs.fetchNextPage();
+              if (opened.current && contentOffset.y < 300 && msgs.hasNextPage && !msgs.isFetchingNextPage) msgs.fetchNextPage();
             }}
             scrollEventThrottle={64}
             ListHeaderComponent={
@@ -307,7 +326,16 @@ export default function ConversationScreen() {
               ) : null
             }
           />
-          {d ? <Composer conv={d} messages={messages} onHeight={onComposerHeight} /> : null}
+          {d ? (
+            <Composer
+              conv={d}
+              messages={messages}
+              onHeight={onComposerHeight}
+              onSent={() => {
+                justSent.current = true;
+              }}
+            />
+          ) : null}
         </KeyboardGestureArea>
       )}
     </View>

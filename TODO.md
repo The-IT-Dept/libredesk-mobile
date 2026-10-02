@@ -1,0 +1,21 @@
+# Feature parity with the Libredesk web UI
+
+Daily use
+- [ ] 1. New conversation: outbound email, or WhatsApp via template (POST /api/v1/conversations)
+- [ ] 2. Email recipients: To/CC/BCC editing, reply-all prefill like the web
+- [ ] 3. Contact panel: details (editable), previous conversations, custom attributes (contact + conversation)
+- [ ] 4. @mentions in private notes (agents and teams)
+- [ ] 5. SLA badges in lists and the conversation
+- [ ] 6. Collision warning: "Someone is replying…" (websocket typing events, send ours)
+- [ ] 7. Drafts shared with the web (GET /drafts, POST/DELETE /conversations/{uuid}/draft)
+- [ ] 8. Email HTML rendering (react-native-webview, auto height)
+
+Nice to have
+- [ ] 9. Notifications inbox (bell)
+- [ ] 10. List sorting
+- [ ] 11. Bulk actions (multi-select resolve / assign / team)
+- [ ] 12. Message actions: copy, delete private note
+- [ ] 13. Custom snooze date and time
+- [ ] 14. Profile: name and avatar
+- [ ] 15. Notification email links open in the app (universal links)
+- [ ] 16. iPad split view
