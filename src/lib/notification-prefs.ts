@@ -9,8 +9,12 @@ export const PREF_LABELS: Record<string, { title: string; hint?: string }> = {
   mention: { title: 'Mentions', hint: 'A teammate @mentions you in a private note' },
   conversation_reopened: { title: 'Reopened', hint: 'A resolved conversation of yours is reopened' },
   automation: { title: 'Automation alerts' },
-  sla_warning: { title: 'SLA warnings', hint: 'An SLA target is close' },
-  sla_breach: { title: 'SLA breaches', hint: 'An SLA target was missed' },
+  sla_first_response_warning: { title: 'First response due soon' },
+  sla_first_response_breach: { title: 'First response overdue' },
+  sla_next_response_warning: { title: 'Next response due soon' },
+  sla_next_response_breach: { title: 'Next response overdue' },
+  sla_resolution_warning: { title: 'Resolution due soon' },
+  sla_resolution_breach: { title: 'Resolution overdue' },
 };
 
 export const getPrefs = () => api<Pref[]>('/api/v1/notifications/preferences');
