@@ -14,12 +14,12 @@ export default function Tabs() {
         {counts?.assigned ? <NativeTabs.Trigger.Badge>{String(counts.assigned)}</NativeTabs.Trigger.Badge> : null}
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="teams">
-        <NativeTabs.Trigger.Label>Teams</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon sf={{ default: 'person.3', selected: 'person.3.fill' }} md="groups" />
+        <NativeTabs.Trigger.Label>Inboxes</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon sf={{ default: 'tray.2', selected: 'tray.2.fill' }} md="inbox" />
       </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="views">
-        <NativeTabs.Trigger.Label>Views</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon sf={{ default: 'line.3.horizontal.decrease.circle', selected: 'line.3.horizontal.decrease.circle.fill' }} md="filter_list" />
+      <NativeTabs.Trigger name="contacts">
+        <NativeTabs.Trigger.Label>Contacts</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon sf={{ default: 'person.2', selected: 'person.2.fill' }} md="contacts" />
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="me">
         <NativeTabs.Trigger.Label>Me</NativeTabs.Trigger.Label>

@@ -78,6 +78,10 @@ function Root() {
           />
           <Stack.Screen name="notifications" options={{ presentation: 'modal' }} />
           <Stack.Screen name="compose" options={{ presentation: 'modal', headerShown: true, headerTransparent: true }} />
+          <Stack.Screen
+            name="contact-new"
+            options={{ presentation: 'formSheet', headerShown: true, headerTransparent: true, sheetAllowedDetents: [0.75, 1], sheetGrabberVisible: true }}
+          />
         </Stack.Protected>
         <Stack.Protected guard={!user}>
           <Stack.Screen name="welcome" />

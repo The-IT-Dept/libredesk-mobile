@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
-import { Stack, useRouter } from 'expo-router';
+import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
 
@@ -20,6 +20,8 @@ export default function Compose() {
   const c = useColors();
   const router = useRouter();
   const qc = useQueryClient();
+  const { contact_id } = useLocalSearchParams<{ contact_id?: string }>();
+  const preset = useQuery({ queryKey: ['contact', contact_id], enabled: !!contact_id, queryFn: () => api<Contact>(`/api/v1/contacts/${contact_id}`) });
   const { user } = useAuth();
   const { data: teams } = useTeams();
   const inboxes = useQuery({ queryKey: ['inboxes'], queryFn: () => api<Inbox[]>('/api/v1/inboxes') });
@@ -29,7 +31,9 @@ export default function Compose() {
   const whatsapp = inbox?.channel === 'whatsapp';
 
   const [query, setQuery] = useState('');
-  const [contact, setContact] = useState<Contact | null>(null);
+  const [picked, setContact] = useState<Contact | null | undefined>(undefined);
+  // A contact passed in from the contact page is the default until another is picked or cleared.
+  const contact = picked === undefined ? (preset.data ?? null) : picked;
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [phoneCountry, setPhoneCountry] = useState('AU');
