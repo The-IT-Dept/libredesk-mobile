@@ -3,7 +3,7 @@ import * as Haptics from 'expo-haptics';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/build/react-navigation/elements';
 import { forwardRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, Platform, View, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollViewProps } from 'react-native';
+import { ActivityIndicator, Alert, FlatList, Platform, Pressable, View, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollViewProps } from 'react-native';
 import { KeyboardChatScrollView, KeyboardGestureArea } from 'react-native-keyboard-controller';
 import { useSharedValue, type SharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -59,10 +59,10 @@ const ChatScroll = forwardRef<any, ScrollViewProps & { extra: SharedValue<number
 ChatScroll.displayName = 'ChatScroll';
 
 // Top of the thread: who this is and where the conversation stands.
-function ThreadHeader({ d, assignee, team }: { d: Conversation; assignee?: string; team?: string }) {
+function ThreadHeader({ d, assignee, team, onContact }: { d: Conversation; assignee?: string; team?: string; onContact: () => void }) {
   const c = useColors();
   return (
-    <View style={{ alignItems: 'center', paddingHorizontal: 24, paddingTop: 8, paddingBottom: 20, gap: 8 }}>
+    <Pressable onPress={onContact} style={{ alignItems: 'center', paddingHorizontal: 24, paddingTop: 8, paddingBottom: 20, gap: 8 }}>
       <Avatar person={d.contact} size={64} />
       <View style={{ alignItems: 'center', gap: 2 }}>
         <T weight="semibold" size={18}>
@@ -106,7 +106,10 @@ function ThreadHeader({ d, assignee, team }: { d: Conversation; assignee?: strin
           ))}
         </View>
       ) : null}
-    </View>
+      <T size={12} color={c.primary}>
+        Contact & details
+      </T>
+    </Pressable>
   );
 }
 
@@ -243,6 +246,9 @@ export default function ConversationScreen() {
                   {s.label}
                 </Stack.Toolbar.MenuAction>
               ))}
+              <Stack.Toolbar.MenuAction icon="calendar" onPress={() => router.push({ pathname: '/conversation/[uuid]/snooze', params: { uuid } })}>
+                Pick a time…
+              </Stack.Toolbar.MenuAction>
             </Stack.Toolbar.Menu>
             <Stack.Toolbar.Menu icon="flag" title="Status">
               {(statuses ?? [])
@@ -292,6 +298,9 @@ export default function ConversationScreen() {
                 );
               })}
             </Stack.Toolbar.Menu>
+            <Stack.Toolbar.MenuAction icon="person.text.rectangle" onPress={() => router.push({ pathname: '/conversation/[uuid]/contact', params: { uuid } })}>
+              Contact & details
+            </Stack.Toolbar.MenuAction>
             <Stack.Toolbar.MenuAction
               icon="envelope.badge"
               onPress={() =>
@@ -315,7 +324,14 @@ export default function ConversationScreen() {
           <FlatList
             data={thread}
             keyExtractor={(m) => m.uuid}
-            renderItem={({ item }) => <MessageBubble m={item} channel={d?.inbox_channel ?? ''} onRetry={(m) => act(() => put(`/messages/${m.uuid}/retry`))} />}
+            renderItem={({ item }) => (
+              <MessageBubble
+                m={item}
+                channel={d?.inbox_channel ?? ''}
+                onRetry={(m) => act(() => put(`/messages/${m.uuid}/retry`))}
+                onDelete={(m) => act(() => api(`/api/v1/conversations/${uuid}/messages/${m.uuid}`, { method: 'DELETE' }))}
+              />
+            )}
             renderScrollComponent={renderScroll}
             // Under the glass header at the top, clear of the floating composer at the bottom.
             contentContainerStyle={{ paddingTop: headerHeight + 8, paddingBottom: composerHeight + 8 }}
@@ -332,7 +348,7 @@ export default function ConversationScreen() {
               msgs.hasNextPage || msgs.isLoading ? (
                 <ActivityIndicator style={{ margin: 20 }} color={c.primary} />
               ) : d ? (
-                <ThreadHeader d={d} assignee={assignee ? fullName(assignee) : undefined} team={team ? `${team.emoji ?? ''} ${team.name}`.trim() : undefined} />
+                <ThreadHeader d={d} assignee={assignee ? fullName(assignee) : undefined} team={team ? `${team.emoji ?? ''} ${team.name}`.trim() : undefined} onContact={() => router.push({ pathname: '/conversation/[uuid]/contact', params: { uuid } })} />
               ) : null
             }
           />

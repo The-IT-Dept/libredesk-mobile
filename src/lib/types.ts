@@ -54,7 +54,13 @@ export type Conversation = ConversationListItem & {
   tags: string[] | null;
   snoozed_until: string | null;
   contact_last_inbound_at: string | null;
-  contact: Person & { channel_identities?: { channel: string; identifier: string }[] };
+  contact: Person & {
+    channel_identities?: { channel: string; identifier: string }[];
+    custom_attributes?: Record<string, unknown> | null;
+    phone_number_country_code?: string | null;
+  };
+  custom_attributes?: Record<string, unknown> | null;
+  previous_conversations?: { uuid: string; subject: string; last_message: string; last_message_at: string }[] | null;
 };
 
 export type Attachment = {

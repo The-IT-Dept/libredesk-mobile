@@ -1,11 +1,14 @@
+import * as Clipboard from 'expo-clipboard';
+import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import * as WebBrowser from 'expo-web-browser';
 import { useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { ActionSheetIOS, ActivityIndicator, Alert, Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { clockTime, dayLabel, fileSize, fullName, htmlToText, splitQuoted } from '@/lib/format';
 import { radius, useColors } from '@/lib/theme';
 import type { Attachment, Message } from '@/lib/types';
+import { EmailHtml } from './email-html';
 import { Avatar, Icon, T } from './ui';
 
 function stamp(iso: string) {
@@ -62,7 +65,7 @@ function Status({ m, onRetry }: { m: Message; onRetry: () => void }) {
   return <Icon name="check" size={12} color={c.success} />;
 }
 
-export function MessageBubble({ m, channel, onRetry }: { m: Message; channel: string; onRetry: (m: Message) => void }) {
+export function MessageBubble({ m, channel, onRetry, onDelete }: { m: Message; channel: string; onRetry: (m: Message) => void; onDelete?: (m: Message) => void }) {
   const c = useColors();
   const [showQuoted, setShowQuoted] = useState(false);
 
@@ -78,6 +81,32 @@ export function MessageBubble({ m, channel, onRetry }: { m: Message; channel: st
 
   const incoming = m.type === 'incoming';
   const text = m.content_type === 'text' ? m.content || m.text_content : htmlToText(m.content) || m.text_content || '';
+  // Incoming emails keep their original layout; everything else is shown as text.
+  const richEmail = channel === 'email' && incoming && m.content_type !== 'text' && /<(table|img|div|style|font|td)\b/i.test(m.content);
+
+  // Long press: copy, retry a failed send, or delete a private note.
+  function actions() {
+    const opts: { label: string; run: () => void; destructive?: boolean }[] = [
+      { label: 'Copy text', run: () => Clipboard.setStringAsync(text).then(() => Haptics.selectionAsync()) },
+    ];
+    if (m.status === 'failed') opts.push({ label: 'Retry sending', run: () => onRetry(m) });
+    if (m.private && onDelete)
+      opts.push({
+        label: 'Delete note',
+        destructive: true,
+        run: () => Alert.alert('Delete this note?', undefined, [{ text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: () => onDelete(m) }]),
+      });
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+    if (Platform.OS === 'ios') {
+      const destructive = opts.findIndex((o) => o.destructive);
+      ActionSheetIOS.showActionSheetWithOptions(
+        { options: [...opts.map((o) => o.label), 'Cancel'], cancelButtonIndex: opts.length, destructiveButtonIndex: destructive >= 0 ? destructive : undefined },
+        (i) => i < opts.length && opts[i].run(),
+      );
+    } else {
+      Alert.alert('Message', undefined, [...opts.map((o) => ({ text: o.label, onPress: o.run, style: o.destructive ? ('destructive' as const) : ('default' as const) })), { text: 'Cancel', style: 'cancel' as const }]);
+    }
+  }
   const [body, quoted] = channel === 'email' ? splitQuoted(text) : [text, ''];
   const files = (m.attachments ?? []).filter((a) => a.disposition !== 'inline');
   const bg = m.private ? c.private : incoming ? c.card : c.secondary;
@@ -85,7 +114,7 @@ export function MessageBubble({ m, channel, onRetry }: { m: Message; channel: st
   return (
     <View style={{ flexDirection: incoming ? 'row' : 'row-reverse', gap: 8, paddingHorizontal: 12, paddingVertical: 4, alignItems: 'flex-end' }}>
       <Avatar person={m.author} size={28} />
-      <View style={{ maxWidth: '82%', alignItems: incoming ? 'flex-start' : 'flex-end' }}>
+      <Pressable onLongPress={actions} delayLongPress={350} style={{ maxWidth: richEmail ? '88%' : '82%', flexShrink: 1, alignItems: incoming ? 'flex-start' : 'flex-end' }}>
         <T size={12} weight="medium" muted style={{ marginBottom: 3, marginHorizontal: 4 }}>
           {fullName(m.author)}
           {m.private ? ' · private note' : ''}
@@ -106,12 +135,16 @@ export function MessageBubble({ m, channel, onRetry }: { m: Message; channel: st
               {String(m.meta.subject)}
             </T>
           ) : null}
-          {body ? (
-            <T size={15} selectable style={{ lineHeight: 21 }}>
+          {richEmail ? (
+            <View style={{ width: 290 }}>
+              <EmailHtml html={m.content} />
+            </View>
+          ) : body ? (
+            <T size={15} style={{ lineHeight: 21 }}>
               {body}
             </T>
           ) : null}
-          {quoted ? (
+          {quoted && !richEmail ? (
             <Pressable onPress={() => setShowQuoted((v) => !v)} hitSlop={8}>
               <T size={12} color={c.link} style={{ marginTop: 6 }}>
                 {showQuoted ? 'Hide quoted text' : '••• Show quoted text'}
@@ -132,7 +165,7 @@ export function MessageBubble({ m, channel, onRetry }: { m: Message; channel: st
             <Status m={m} onRetry={() => onRetry(m)} />
           </View>
         </View>
-      </View>
+      </Pressable>
     </View>
   );
 }

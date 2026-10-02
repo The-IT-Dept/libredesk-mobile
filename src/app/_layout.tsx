@@ -65,6 +65,14 @@ function Root() {
             options={{ presentation: 'formSheet', headerShown: true, sheetAllowedDetents: [0.5, 1], sheetGrabberVisible: true, headerTransparent: true }}
           />
           <Stack.Screen
+            name="conversation/[uuid]/contact"
+            options={{ presentation: 'formSheet', headerShown: true, sheetAllowedDetents: [0.6, 1], sheetGrabberVisible: true, headerTransparent: true }}
+          />
+          <Stack.Screen
+            name="conversation/[uuid]/snooze"
+            options={{ presentation: 'formSheet', headerShown: true, sheetAllowedDetents: [0.75, 1], sheetGrabberVisible: true, headerTransparent: true }}
+          />
+          <Stack.Screen
             name="conversation/[uuid]/templates"
             options={{ presentation: 'formSheet', headerShown: true, sheetAllowedDetents: [0.6, 1], sheetGrabberVisible: true, headerTransparent: true }}
           />
