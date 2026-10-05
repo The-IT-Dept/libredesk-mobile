@@ -7,7 +7,8 @@ import { scheduleOnRN } from 'react-native-worklets';
 
 import { Icon, T } from './ui';
 
-export type SwipeAction = { key: string; label: string; icon: ComponentProps<typeof Icon>['name']; color: string; onPress: () => void };
+// `leaves`: the action takes the row out of the list, so it stays open and the list animates it away.
+export type SwipeAction = { key: string; label: string; icon: ComponentProps<typeof Icon>['name']; color: string; leaves?: boolean; onPress: () => void };
 
 const BUTTON = 74;
 
@@ -74,7 +75,7 @@ export function SwipeRow({ leading = [], trailing = [], enabled = true, backgrou
 
   function run(a: SwipeAction) {
     armed.set(0);
-    ref.current?.close();
+    if (!a.leaves) ref.current?.close();
     if (openRow === ref.current) openRow = null;
     a.onPress();
   }

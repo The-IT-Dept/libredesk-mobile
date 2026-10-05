@@ -3,7 +3,7 @@ import * as Haptics from 'expo-haptics';
 import { Stack, useRouter } from 'expo-router';
 import * as Notifications from 'expo-notifications';
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, Platform, Pressable, RefreshControl, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Alert, Platform, Pressable, RefreshControl, StyleSheet, View, useWindowDimensions } from 'react-native';
 
 import { api, type Page } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -12,6 +12,8 @@ import { SORTS, useConversationList, useTeams, type ListSource, type SortKey, ty
 import { radius, useColors } from '@/lib/theme';
 import type { ConversationListItem } from '@/lib/types';
 import { ConversationView } from './conversation-view';
+import Animated, { LinearTransition, SlideOutLeft, SlideOutRight } from 'react-native-reanimated';
+
 import { SwipeRow, closeOpenRow, type SwipeAction } from './swipe-row';
 import { Avatar, ChannelIcon, Empty, Icon, PriorityBars, Sheet, SlaChip, T } from './ui';
 
@@ -97,6 +99,10 @@ export function ConversationList({ source, setBadge }: { source: ListSource; set
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [sheet, setSheet] = useState<null | 'bulk' | 'team'>(null);
   const [snoozing, setSnoozing] = useState<string | null>(null);
+  // A row a swipe action takes out of this list: it slides out that way, then the list closes up.
+  const [leaving, setLeaving] = useState<{ uuid: string; to: 'left' | 'right' } | null>(null);
+  // The refresh spinner is only for pull-to-refresh, not background refetches.
+  const [pulling, setPulling] = useState(false);
   const [working, setWorking] = useState(false);
   const q = useConversationList(source, filter, sort);
   const items = useMemo(() => q.data?.pages.flatMap((p) => p.results) ?? [], [q.data]);
@@ -147,14 +153,19 @@ export function ConversationList({ source, setBadge }: { source: ListSource; set
   }
 
   // Swipe actions update the list straight away (the row leaves it, or its unread count changes),
-  // then refetch.
+  // then refetch in the background.
   function patchLists(fn: (items: ConversationListItem[]) => ConversationListItem[]) {
     qc.setQueriesData<InfiniteData<Page<ConversationListItem>>>({ queryKey: ['lists'] }, (data) =>
       data ? { ...data, pages: data.pages.map((p) => ({ ...p, results: fn(p.results) })) } : data,
     );
   }
-  async function swipe(item: ConversationListItem, path: string, body?: unknown, leaves = false) {
-    if (leaves) patchLists((l) => l.filter((i) => i.uuid !== item.uuid));
+  // Removed once the row has re-rendered with its exit animation.
+  useEffect(() => {
+    if (leaving) patchLists((l) => l.filter((i) => i.uuid !== leaving.uuid));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [leaving]);
+  async function swipe(item: ConversationListItem, path: string, body?: unknown, leaves?: 'left' | 'right') {
+    if (leaves) setLeaving({ uuid: item.uuid, to: leaves });
     else if (path === '/last-seen') patchLists((l) => l.map((i) => (i.uuid === item.uuid ? { ...i, unread_message_count: 0 } : i)));
     else if (path === '/mark-unread') patchLists((l) => l.map((i) => (i.uuid === item.uuid ? { ...i, unread_message_count: Math.max(1, i.unread_message_count) } : i)));
     try {
@@ -179,13 +190,13 @@ export function ConversationList({ source, setBadge }: { source: ListSource; set
           ? { key: 'read', label: 'Read', icon: 'eye', color: c.primary, onPress: () => swipe(item, '/last-seen') }
           : { key: 'unread', label: 'Unread', icon: 'eye-off', color: c.primary, onPress: () => swipe(item, '/mark-unread') },
         mine
-          ? { key: 'unassign', label: 'Unassign', icon: 'user-x', color: '#6B7280', onPress: () => swipe(item, '/assignee/user/remove', undefined, source.kind === 'assigned') }
-          : { key: 'take', label: 'Take', icon: 'user-check', color: '#6B7280', onPress: () => swipe(item, '/assignee/user', { assignee_id: user!.id }, source.kind === 'unassigned') },
+          ? { key: 'unassign', label: 'Unassign', icon: 'user-x', color: '#6B7280', leaves: source.kind === 'assigned', onPress: () => swipe(item, '/assignee/user/remove', undefined, source.kind === 'assigned' ? 'right' : undefined) }
+          : { key: 'take', label: 'Take', icon: 'user-check', color: '#6B7280', leaves: source.kind === 'unassigned', onPress: () => swipe(item, '/assignee/user', { assignee_id: user!.id }, source.kind === 'unassigned' ? 'right' : undefined) },
       ],
       trailing: [
         done
-          ? { key: 'reopen', label: 'Reopen', icon: 'rotate-ccw', color: c.primary, onPress: () => swipe(item, '/status', { status: 'Open' }, true) }
-          : { key: 'resolve', label: 'Resolve', icon: 'check-circle', color: c.success, onPress: () => swipe(item, '/status', { status: 'Resolved' }, true) },
+          ? { key: 'reopen', label: 'Reopen', icon: 'rotate-ccw', color: c.primary, leaves: true, onPress: () => swipe(item, '/status', { status: 'Open' }, 'left') }
+          : { key: 'resolve', label: 'Resolve', icon: 'check-circle', color: c.success, leaves: true, onPress: () => swipe(item, '/status', { status: 'Resolved' }, 'left') },
         { key: 'snooze', label: 'Snooze', icon: 'moon', color: c.warning, onPress: () => setSnoozing(item.uuid) },
       ],
     };
@@ -296,33 +307,47 @@ export function ConversationList({ source, setBadge }: { source: ListSource; set
     <>
       {toolbars}
       <View style={{ flex: 1, flexDirection: 'row' }}>
-      <FlatList
+      <Animated.FlatList
         data={items}
+        extraData={leaving}
         keyExtractor={(i) => i.uuid}
+        itemLayoutAnimation={LinearTransition.duration(220)}
         contentInsetAdjustmentBehavior="automatic"
         style={wide ? { width: 380, flexGrow: 0, backgroundColor: c.background } : { backgroundColor: c.background }}
         ListHeaderComponent={header}
         renderItem={({ item }) => (
-          <SwipeRow {...actions(item)} enabled={!selecting} background={c.background}>
-            <Row
-              item={item}
-              selecting={selecting}
-              selected={selected.has(item.uuid) || (wide && current === item.uuid)}
-              onLongPress={() => (selecting ? toggle(item.uuid) : startSelecting(item.uuid))}
-              onPress={() => {
-                if (closeOpenRow()) return;
-                if (selecting) toggle(item.uuid);
-                else if (wide) setCurrent(item.uuid);
-                else router.push({ pathname: '/conversation/[uuid]', params: { uuid: item.uuid } });
-              }}
-            />
-          </SwipeRow>
+          <Animated.View exiting={leaving?.uuid === item.uuid ? (leaving.to === 'left' ? SlideOutLeft : SlideOutRight).duration(220) : undefined}>
+            <SwipeRow {...actions(item)} enabled={!selecting} background={c.background}>
+              <Row
+                item={item}
+                selecting={selecting}
+                selected={selected.has(item.uuid) || (wide && current === item.uuid)}
+                onLongPress={() => (selecting ? toggle(item.uuid) : startSelecting(item.uuid))}
+                onPress={() => {
+                  if (closeOpenRow()) return;
+                  if (selecting) toggle(item.uuid);
+                  else if (wide) setCurrent(item.uuid);
+                  else router.push({ pathname: '/conversation/[uuid]', params: { uuid: item.uuid } });
+                }}
+              />
+            </SwipeRow>
+          </Animated.View>
         )}
         onScrollBeginDrag={() => closeOpenRow()}
         ItemSeparatorComponent={() => <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: c.border, marginLeft: selecting ? 102 : 68 }} />}
         onEndReached={() => q.hasNextPage && !q.isFetchingNextPage && q.fetchNextPage()}
         onEndReachedThreshold={0.4}
-        refreshControl={<RefreshControl refreshing={q.isRefetching && !q.isFetchingNextPage} onRefresh={() => q.refetch()} tintColor={c.primary} />}
+        refreshControl={
+          <RefreshControl
+            refreshing={pulling}
+            onRefresh={async () => {
+              setPulling(true);
+              await q.refetch().catch(() => {});
+              setPulling(false);
+            }}
+            tintColor={c.primary}
+          />
+        }
         ListEmptyComponent={
           q.isLoading ? (
             <ActivityIndicator style={{ marginTop: 48 }} color={c.primary} />
@@ -366,7 +391,7 @@ export function ConversationList({ source, setBadge }: { source: ListSource; set
           const item = items.find((i) => i.uuid === snoozing);
           setSnoozing(null);
           if (k === 'pick') router.push({ pathname: '/conversation/[uuid]/snooze', params: { uuid: snoozing! } });
-          else if (item) swipe(item, '/status', { status: 'Snoozed', snoozed_until: k }, true);
+          else if (item) swipe(item, '/status', { status: 'Snoozed', snoozed_until: k }, 'left');
         }}
         options={[...SNOOZE, { key: 'pick', label: 'Pick a time…' }].map((s) => ({ key: s.key, label: s.label, icon: s.key === 'pick' ? 'calendar' : 'moon' }))}
       />
