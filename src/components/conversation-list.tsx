@@ -1,17 +1,18 @@
-import { useQueryClient } from '@tanstack/react-query';
+import { useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
 import { Stack, useRouter } from 'expo-router';
 import * as Notifications from 'expo-notifications';
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, Platform, Pressable, RefreshControl, StyleSheet, View, useWindowDimensions } from 'react-native';
 
-import { api } from '@/lib/api';
+import { api, type Page } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { fullName, relativeTime, slaBadges } from '@/lib/format';
 import { SORTS, useConversationList, useTeams, type ListSource, type SortKey, type StatusFilter } from '@/lib/queries';
 import { radius, useColors } from '@/lib/theme';
 import type { ConversationListItem } from '@/lib/types';
 import { ConversationView } from './conversation-view';
+import { SwipeRow, closeOpenRow, type SwipeAction } from './swipe-row';
 import { Avatar, ChannelIcon, Empty, Icon, PriorityBars, Sheet, SlaChip, T } from './ui';
 
 export function Row({ item, onPress, onLongPress, selecting, selected }: { item: ConversationListItem; onPress: () => void; onLongPress?: () => void; selecting?: boolean; selected?: boolean }) {
@@ -40,7 +41,7 @@ export function Row({ item, onPress, onLongPress, selecting, selected }: { item:
             {relativeTime(item.last_message_at)}
           </T>
         </View>
-        {item.inbox_channel === 'email' && item.subject ? (
+        {item.subject ? (
           <T size={12} muted numberOfLines={1}>
             {item.subject}
           </T>
@@ -71,6 +72,13 @@ export function Row({ item, onPress, onLongPress, selecting, selected }: { item:
   );
 }
 
+const SNOOZE = [
+  { key: '1h', label: '1 hour' },
+  { key: '4h', label: '4 hours' },
+  { key: '24h', label: 'Tomorrow' },
+  { key: '168h', label: 'Next week' },
+];
+
 const FILTERS: { key: StatusFilter; label: string }[] = [
   { key: 'open', label: 'Open' },
   { key: 'snoozed', label: 'Snoozed' },
@@ -88,6 +96,7 @@ export function ConversationList({ source, setBadge }: { source: ListSource; set
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [sheet, setSheet] = useState<null | 'bulk' | 'team'>(null);
+  const [snoozing, setSnoozing] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
   const q = useConversationList(source, filter, sort);
   const items = useMemo(() => q.data?.pages.flatMap((p) => p.results) ?? [], [q.data]);
@@ -135,6 +144,51 @@ export function ConversationList({ source, setBadge }: { source: ListSource; set
     stopSelecting();
     qc.invalidateQueries({ queryKey: ['lists'] });
     qc.invalidateQueries({ queryKey: ['counts'] });
+  }
+
+  // Swipe actions update the list straight away (the row leaves it, or its unread count changes),
+  // then refetch.
+  function patchLists(fn: (items: ConversationListItem[]) => ConversationListItem[]) {
+    qc.setQueriesData<InfiniteData<Page<ConversationListItem>>>({ queryKey: ['lists'] }, (data) =>
+      data ? { ...data, pages: data.pages.map((p) => ({ ...p, results: fn(p.results) })) } : data,
+    );
+  }
+  async function swipe(item: ConversationListItem, path: string, body?: unknown, leaves = false) {
+    if (leaves) patchLists((l) => l.filter((i) => i.uuid !== item.uuid));
+    else if (path === '/last-seen') patchLists((l) => l.map((i) => (i.uuid === item.uuid ? { ...i, unread_message_count: 0 } : i)));
+    else if (path === '/mark-unread') patchLists((l) => l.map((i) => (i.uuid === item.uuid ? { ...i, unread_message_count: Math.max(1, i.unread_message_count) } : i)));
+    try {
+      await api(`/api/v1/conversations/${item.uuid}${path}`, { method: 'PUT', body });
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+    } catch (e) {
+      Alert.alert('Update failed', (e as Error).message);
+    }
+    qc.invalidateQueries({ queryKey: ['lists'] });
+    qc.invalidateQueries({ queryKey: ['counts'] });
+    qc.invalidateQueries({ queryKey: ['conversation', item.uuid] });
+  }
+
+  // Swipe right: read / unread, take (or unassign). Swipe left: resolve (or reopen), snooze.
+  function actions(item: ConversationListItem): { leading: SwipeAction[]; trailing: SwipeAction[] } {
+    const unread = item.unread_message_count > 0;
+    const mine = item.assigned_user_id === user?.id;
+    const done = filter === 'done' && source.kind !== 'view';
+    return {
+      leading: [
+        unread
+          ? { key: 'read', label: 'Read', icon: 'eye', color: c.primary, onPress: () => swipe(item, '/last-seen') }
+          : { key: 'unread', label: 'Unread', icon: 'eye-off', color: c.primary, onPress: () => swipe(item, '/mark-unread') },
+        mine
+          ? { key: 'unassign', label: 'Unassign', icon: 'user-x', color: '#6B7280', onPress: () => swipe(item, '/assignee/user/remove', undefined, source.kind === 'assigned') }
+          : { key: 'take', label: 'Take', icon: 'user-check', color: '#6B7280', onPress: () => swipe(item, '/assignee/user', { assignee_id: user!.id }, source.kind === 'unassigned') },
+      ],
+      trailing: [
+        done
+          ? { key: 'reopen', label: 'Reopen', icon: 'rotate-ccw', color: c.primary, onPress: () => swipe(item, '/status', { status: 'Open' }, true) }
+          : { key: 'resolve', label: 'Resolve', icon: 'check-circle', color: c.success, onPress: () => swipe(item, '/status', { status: 'Resolved' }, true) },
+        { key: 'snooze', label: 'Snooze', icon: 'moon', color: c.warning, onPress: () => setSnoozing(item.uuid) },
+      ],
+    };
   }
 
   const n = selected.size;
@@ -249,14 +303,22 @@ export function ConversationList({ source, setBadge }: { source: ListSource; set
         style={wide ? { width: 380, flexGrow: 0, backgroundColor: c.background } : { backgroundColor: c.background }}
         ListHeaderComponent={header}
         renderItem={({ item }) => (
-          <Row
-            item={item}
-            selecting={selecting}
-            selected={selected.has(item.uuid) || (wide && current === item.uuid)}
-            onLongPress={() => (selecting ? toggle(item.uuid) : startSelecting(item.uuid))}
-            onPress={() => (selecting ? toggle(item.uuid) : wide ? setCurrent(item.uuid) : router.push({ pathname: '/conversation/[uuid]', params: { uuid: item.uuid } }))}
-          />
+          <SwipeRow {...actions(item)} enabled={!selecting} background={c.background}>
+            <Row
+              item={item}
+              selecting={selecting}
+              selected={selected.has(item.uuid) || (wide && current === item.uuid)}
+              onLongPress={() => (selecting ? toggle(item.uuid) : startSelecting(item.uuid))}
+              onPress={() => {
+                if (closeOpenRow()) return;
+                if (selecting) toggle(item.uuid);
+                else if (wide) setCurrent(item.uuid);
+                else router.push({ pathname: '/conversation/[uuid]', params: { uuid: item.uuid } });
+              }}
+            />
+          </SwipeRow>
         )}
+        onScrollBeginDrag={() => closeOpenRow()}
         ItemSeparatorComponent={() => <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: c.border, marginLeft: selecting ? 102 : 68 }} />}
         onEndReached={() => q.hasNextPage && !q.isFetchingNextPage && q.fetchNextPage()}
         onEndReachedThreshold={0.4}
@@ -295,6 +357,18 @@ export function ConversationList({ source, setBadge }: { source: ListSource; set
           { key: 'team', label: 'Move to team…', icon: 'users' },
           { key: 'cancel', label: 'Cancel selection', icon: 'x' },
         ]}
+      />
+      <Sheet
+        visible={!!snoozing}
+        title="Snooze until"
+        onClose={() => setSnoozing(null)}
+        onSelect={(k) => {
+          const item = items.find((i) => i.uuid === snoozing);
+          setSnoozing(null);
+          if (k === 'pick') router.push({ pathname: '/conversation/[uuid]/snooze', params: { uuid: snoozing! } });
+          else if (item) swipe(item, '/status', { status: 'Snoozed', snoozed_until: k }, true);
+        }}
+        options={[...SNOOZE, { key: 'pick', label: 'Pick a time…' }].map((s) => ({ key: s.key, label: s.label, icon: s.key === 'pick' ? 'calendar' : 'moon' }))}
       />
       <Sheet
         visible={sheet === 'team'}

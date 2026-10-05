@@ -3,7 +3,7 @@ import * as Haptics from 'expo-haptics';
 import { Stack, useRouter } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/build/react-navigation/elements';
 import { forwardRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, Platform, Pressable, StyleSheet, View, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollViewProps } from 'react-native';
+import { ActivityIndicator, Alert, FlatList, Platform, Pressable, StyleSheet, View, useWindowDimensions, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollViewProps } from 'react-native';
 import { KeyboardChatScrollView, KeyboardGestureArea } from 'react-native-keyboard-controller';
 import { useSharedValue, type SharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -58,6 +58,21 @@ const ChatScroll = forwardRef<any, ScrollViewProps & { extra: SharedValue<number
 });
 ChatScroll.displayName = 'ChatScroll';
 
+// The navigation bar title: the ticket's subject over who it's with, or the contact when it has none
+// (WhatsApp conversations).
+function ThreadTitle({ d, maxWidth }: { d: Conversation; maxWidth: number }) {
+  return (
+    <View style={{ alignItems: 'center', maxWidth }}>
+      <T weight="semibold" numberOfLines={1}>
+        {d.subject || fullName(d.contact)}
+      </T>
+      <T size={11} muted numberOfLines={1}>
+        {d.subject ? fullName(d.contact) : d.inbox_name} · #{d.reference_number}
+      </T>
+    </View>
+  );
+}
+
 // Top of the thread: who this is and where the conversation stands.
 function ThreadHeader({ d, assignee, team, onContact }: { d: Conversation; assignee?: string; team?: string; onContact: () => void }) {
   const c = useColors();
@@ -77,7 +92,7 @@ function ThreadHeader({ d, assignee, team, onContact }: { d: Conversation; assig
             {d.inbox_name} · #{d.reference_number}
           </T>
         </View>
-        {d.inbox_channel === 'email' && d.subject ? (
+        {d.subject ? (
           <T size={14} weight="medium" style={{ textAlign: 'center', marginTop: 6 }}>
             {d.subject}
           </T>
@@ -121,6 +136,7 @@ export function ConversationView({ uuid, embedded }: { uuid: string; embedded?: 
   const router = useRouter();
   const qc = useQueryClient();
   const headerHeight = useHeaderHeight();
+  const { width } = useWindowDimensions();
   const { user } = useAuth();
   const [composerHeight, setComposerHeight] = useState(60);
   const extra = useSharedValue(0);
@@ -218,7 +234,8 @@ export function ConversationView({ uuid, embedded }: { uuid: string; embedded?: 
           headerShadowVisible: false,
           headerTintColor: c.primary,
           headerBackButtonDisplayMode: 'minimal',
-          title: d ? fullName(d.contact) : '',
+          title: d ? d.subject || fullName(d.contact) : '',
+          headerTitle: d ? () => <ThreadTitle d={d} maxWidth={width - 160} /> : undefined,
           headerTitleStyle: { fontFamily: fonts.semibold, color: c.foreground },
         }}
       />
@@ -229,9 +246,10 @@ export function ConversationView({ uuid, embedded }: { uuid: string; embedded?: 
             <Avatar person={d.contact} size={32} />
             <View style={{ flex: 1 }}>
               <T weight="semibold" numberOfLines={1}>
-                {fullName(d.contact)}
+                {d.subject || fullName(d.contact)}
               </T>
               <T size={12} muted numberOfLines={1}>
+                {d.subject ? `${fullName(d.contact)} · ` : ''}
                 {d.inbox_name} · #{d.reference_number} · {d.status}
               </T>
             </View>
