@@ -3,9 +3,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import * as Notifications from 'expo-notifications';
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider, useRouter } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
+import * as Updates from 'expo-updates';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef } from 'react';
-import { useColorScheme } from 'react-native';
+import { AppState, useColorScheme } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 
@@ -20,6 +21,29 @@ const queryClient = new QueryClient({
 });
 realtime.attach(queryClient);
 
+// Over-the-air updates (EAS Update): the build checks on launch and applies on the next one. Also
+// check when the app comes back to the foreground and, if there's a new version, switch to it then,
+// before it's in use again (iOS rarely cold-starts an app).
+function useOtaUpdates() {
+  useEffect(() => {
+    if (__DEV__ || !Updates.isEnabled) return;
+    let busy = false;
+    const sub = AppState.addEventListener('change', async (state) => {
+      if (state !== 'active' || busy) return;
+      busy = true;
+      try {
+        const check = await Updates.checkForUpdateAsync();
+        if (check.isAvailable && (await Updates.fetchUpdateAsync()).isNew) await Updates.reloadAsync();
+      } catch {
+        // Offline or the update server is unreachable: try again next time.
+      } finally {
+        busy = false;
+      }
+    });
+    return () => sub.remove();
+  }, []);
+}
+
 function Root() {
   const { ready, user } = useAuth();
   const scheme = useColorScheme();
@@ -28,6 +52,7 @@ function Root() {
   const [fontsLoaded] = useFonts({ Geist_400Regular, Geist_500Medium, Geist_600SemiBold, Geist_700Bold });
   const lastResponse = Notifications.useLastNotificationResponse();
   const handled = useRef<string | null>(null);
+  useOtaUpdates();
 
   useEffect(() => {
     if (ready && fontsLoaded) SplashScreen.hideAsync();

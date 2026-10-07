@@ -76,6 +76,12 @@
         "projectId": "f65e0055-2dde-4052-b92c-84b8158c650a"
       }
     },
-    "owner": "nicko170"
+    "owner": "nicko170",
+    "runtimeVersion": {
+      "policy": "fingerprint"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/f65e0055-2dde-4052-b92c-84b8158c650a"
+    }
   }
 }

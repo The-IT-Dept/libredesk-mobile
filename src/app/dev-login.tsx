@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 
 import { useAuth } from '@/lib/auth';
 
-// Development builds only: libredesk://dev-login?server=...&token=ldm_... signs the simulator in.
+// Development builds only: libredesk-dev://dev-login?server=...&token=ldm_... signs the simulator in.
 export default function DevLogin() {
   const { server, token } = useLocalSearchParams<{ server: string; token: string }>();
   const { adoptSession } = useAuth();
